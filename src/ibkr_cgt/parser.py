@@ -1,0 +1,173 @@
+import pandas as pd
+import csv
+import logging
+from ibkr_cgt.trade_class import StockSplit
+
+
+def format_trades(trades):
+    trades['Quantity'] = trades['Quantity'].str.replace(',', '')
+    trades.loc[:, 'Quantity'] = pd.to_numeric(trades['Quantity'], errors='coerce')
+    trades['Date/Time'] = pd.to_datetime(trades['Date/Time'], format='%Y-%m-%d, %H:%M:%S')
+    trades['Comm/Fee'] = pd.to_numeric(trades['Comm/Fee'], errors='coerce')
+    trades['T. Price'] = pd.to_numeric(trades['T. Price'], errors='coerce')
+
+    trades = trades.sort_values(by='Date/Time')
+
+    # Add a new column with values corresponding to the DataFrame's index
+    trades['id'] = trades.index
+
+    # Checks
+    if (trades['Comm/Fee'] > 0).any():
+        logging.debug("WARNING: The following trades have positive fees."
+            # "This occurs when the exchange "
+            # "rebate exceeds the commission amount under Tiered Pricing. "
+            # "In such cases, IBKR passes through the exchange rebates, "
+            # "resulting in a positive total commission being reported. For tax reporting purposes, "
+            # "the commission will be summed so that the will result in lower profits."
+            )
+        logging.debug("Positive costs: {}".format(trades[trades['Comm/Fee'] > 0].to_string(index=False)))
+
+    return trades
+
+
+def parse_ibkr_csv(files, table_name="Trades"):
+    """
+    Parses a list of the default UK IBKR Realized Summary
+    report from IBKR UK in english.
+    """
+
+    data = []
+    headers = []
+
+    for file in files:
+        with open(file, 'r') as csvfile:
+            csv_reader = csv.reader(csvfile)
+            for row in csv_reader:
+                if table_name in row[0]:
+                    if 'Header' == row[1]:
+                        if headers != []:
+                            continue
+                        headers = row
+                    elif 'Total' == row[1]:
+                        continue
+                    elif 'SubTotal' == row[1]:
+                        continue
+                    elif 'Forex' == row[3]:
+                        continue
+                    elif 'Data' == row[1]:
+                        data.append(row)
+
+    df = pd.DataFrame(data)
+    df.columns = headers
+    return df
+
+def parse(files, table_name="Trades"):
+    logging.debug("Files to process: {}".format(files))
+    tmp = parse_ibkr_csv(files, table_name)
+    tmp = format_trades(tmp)
+    return tmp
+
+def parse_forex(files, table_name="Trades"):
+    """
+    Parses a list of the default UK IBKR Realized Summary
+    report from IBKR UK in english.
+    """
+
+    data = []
+    headers = []
+
+    for file in files:
+        with open(file, 'r') as csvfile:
+            csv_reader = csv.reader(csvfile)
+            for row in csv_reader:
+                if table_name in row[0]:
+                    if 'Header' == row[1]:
+                        headers = row
+                    elif 'Total' == row[1]:
+                        continue
+                    elif 'SubTotal' == row[1]:
+                        continue
+                    elif 'Data' == row[1] and 'Forex' == row[3]:
+                        data.append(row)
+
+    df = pd.DataFrame(data)
+    df.columns = headers
+    df = format_forex_trades(df)
+    return df
+
+
+def parse_stock_splits(files, table_name="Corporate Actions"):
+    """
+    Extract stock splits from the Corporate Actions table.
+    Returns a dictionary of lists of trade classes keyed by symbol.
+    """
+
+    splits = []
+
+    for file in files:
+        with open(file, 'r') as csvfile:
+            csv_reader = csv.reader(csvfile)
+            for row in csv_reader:
+                if table_name in row[0]:
+                    if 'Header' == row[1]:
+                        headers = row
+                    elif 'Data' == row[1] and 'Stocks' == row[2]:
+                        data = dict(zip(headers, row))
+                        splits.append(StockSplit(data))
+
+    # convert to dict
+    res = {}
+    for split in splits:
+        if split.get_symbol() not in res:
+            res[split.get_symbol()] = []
+        res[split.get_symbol()].append(split)
+    return res
+
+
+def format_forex_trades(trades):
+    trades['Quantity'] = trades['Quantity'].str.replace(',', '')
+    trades.loc[:, 'Quantity'] = pd.to_numeric(trades['Quantity'], errors='coerce')
+    trades['Date/Time'] = pd.to_datetime(trades['Date/Time'], format='%Y-%m-%d, %H:%M:%S')
+    trades['Comm in GBP'] = pd.to_numeric(trades['Comm in GBP'], errors='coerce')
+    trades['T. Price'] = pd.to_numeric(trades['T. Price'], errors='coerce')
+    trades['Proceeds'] =  pd.to_numeric(trades['Proceeds'], errors='coerce')
+
+    trades = trades.sort_values(by='Date/Time')
+
+    # Add a new column with values corresponding to the DataFrame's index
+    trades['id'] = trades.index
+
+    # Checks
+    if (trades['Comm in GBP'] > 0).any():
+        logging.debug("WARNING: The following trades have positive fees."
+            # "This occurs when the exchange "
+            # "rebate exceeds the commission amount under Tiered Pricing. "
+            # "In such cases, IBKR passes through the exchange rebates, "
+            # "resulting in a positive total commission being reported. For tax reporting purposes, "
+            # "the commission will be summed so that the will result in lower profits."
+            )
+        logging.debug("Positive costs: {}".format(trades[trades['Comm in GBP'] > 0].to_string(index=False)))
+
+    return trades
+
+
+# def convert_to_cgtcalc_format(trades):
+#     """
+#     # 1. The 1st field indicates whether the trade is a buy or a sell. Valid values are B, S, BUY, SELL.
+#     # 2. The 2nd field is the date. Valid date formats are dd/mm/yy or dd/mm/yyyy
+#     # 3. The 3rd field identifies the company. I recommend using the company's epic since this is unique for each company in the London Stock Exchange. This should also ensure the live portfolio function will work ok. This field is case insensitive and must consist of 1 word only. If you use the company name then join separate words with an underscore or dash.
+#     # 4. The 4th field is the number of shares traded.
+#     # 5. The 5th field is the share price
+#     # 6. The 6th field represents the costs associated with the trade. This really means broker's fees but its also valid to include telephone charges.
+#     """
+
+#     cgtcalc_df = pd.DataFrame(columns=['Trade Type', 'Date', 'Company', 'Shares', 'Price', 'Costs'])
+#     cgtcalc_df['Trade Type'] = trades.apply(lambda row: 'B' if row['Quantity'] > 0 else 'S', axis=1)
+#     cgtcalc_df['Date'] = trades['Date/Time'].dt.strftime('%d/%m/%Y')
+#     cgtcalc_df['Company'] = trades['Symbol'].str.replace(' ', '_')
+#     cgtcalc_df['Shares'] = trades['Quantity'].abs()
+#     cgtcalc_df['Price'] = trades['T. Price']
+#     cgtcalc_df['Costs'] = trades['Comm/Fee'] * -1
+#     cgtcalc_df['Fee Currency'] = trades['Currency']
+
+#     cgtcalc_df.to_csv('cgtcalculator.csv', index=False, sep='\t')

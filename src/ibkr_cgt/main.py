@@ -1,0 +1,157 @@
+import argparse
+import sys
+import logging
+from datetime import datetime
+from ibkr_cgt.fx_converter import FXConverter
+from ibkr_cgt.trade_class import TradeClass
+from ibkr_cgt.parser import parse, parse_forex, parse_stock_splits
+
+STAMP_DUTY = 0.000
+TAX_YEAR = 2023
+
+def print_all_trades_as_cgtcalc(trade_classes):
+    for trade in trade_classes.values():
+        if trade.is_option():
+            continue
+        print(trade.to_ctg_calculator_format())
+
+def build_trade_classes(trades, splits=None):
+    trade_classes = {}
+    for _, row in trades.iterrows():
+        symbol = row['Symbol']
+        if symbol not in trade_classes:
+            trade_classes[symbol] = TradeClass(stamp_duty=STAMP_DUTY, tax_year=TAX_YEAR)
+            if splits and symbol in splits:
+                trade_classes[symbol].add_stock_splits(splits[symbol])
+        trade_classes[symbol].add_trade(row)
+    return trade_classes
+
+def build_forex_classes(trades):
+    trade_classes = {}
+    for _, row in trades.iterrows():
+        symbol = row['Symbol']
+        if symbol not in trade_classes:
+            trade_classes[symbol] = TradeClass(stamp_duty=STAMP_DUTY, tax_year=TAX_YEAR)
+        trade_classes[symbol].add_forex(row)
+    return trade_classes
+
+def filter_trades_upto(tax_year, trades):
+    # return all trade up to current financial year end + 1 month for B&B rule
+    return trades[trades['Date/Time'] <= datetime(tax_year + 1, 4 + 1, 5)]
+
+def cgt(args=None):
+    # Instantiate the FXConverter Singleton
+    FXConverter('fx_rates')
+
+    trades = parse(args.ibkr, 'Trades')
+    trades = filter_trades_upto(TAX_YEAR, trades)
+
+    splits = parse_stock_splits(args.ibkr, 'Corporate Actions')
+    trade_classes = build_trade_classes(trades, splits)
+
+    total_gains = 0
+    total_disposals = 0
+    total_disposal_proceeds = 0
+    total_fees = 0
+    total_losses = 0
+    total_allowable_costs = 0
+
+    for symbol, cls in trade_classes.items():
+        if args.options_only and not cls.is_option():
+            continue
+        if args.shares_only and cls.is_option():
+            continue
+
+        # REPORT PRINTING
+        print ("=" * 80)
+        print("Initial Trades: Tax Year: {}-{} {}"
+              .format(TAX_YEAR, TAX_YEAR+1, "Option: " if cls.is_option() else "Share: ") + symbol)
+
+        if args.verbose:
+            print(cls.to_ctg_calculator_format())
+
+        print(cls) # initial portfolio state
+        cls.process_class() # prints MATCHES
+
+        print("\nRemaining Trades: Tax Year: {}-{} {}"
+              .format(TAX_YEAR, TAX_YEAR+1, "Option: " if cls.is_option() else "Share: ") + symbol)
+        print(cls) # final portfolio state
+
+        total_gains += cls.gains
+        total_disposals += cls.disposals
+        total_disposal_proceeds += cls.disposal_proceeds
+        total_allowable_costs += cls.allowable_costs
+        total_fees += cls.fees
+        total_losses += cls.losses
+
+    # TOTALS PRINTING
+    print ("=" * 80)
+    if args.options_only:
+        print("Options for Tax Year: {}-{}".format(TAX_YEAR, TAX_YEAR + 1))
+    elif args.shares_only:
+        print("Options for Tax Year: {}-{}".format(TAX_YEAR, TAX_YEAR + 1))
+    else:
+        print("All Trades for Tax Year: {}-{}".format(TAX_YEAR, TAX_YEAR + 1))
+    print ("=" * 80)
+
+    if STAMP_DUTY != 0:
+        print("Stamp Duty: ", STAMP_DUTY)
+    print("Total Gains: ", total_gains)
+    print("Total Loss:", total_losses)
+    print("Total Disposals: ", total_disposals)
+    print("Total Disposal Proceeds: ", total_disposal_proceeds)
+    print("Total Allowable Costs: ", total_allowable_costs)
+    print("Total Fees: ", total_fees)
+    # convert_to_cgtcalc_format(trades)
+
+def forex(args=None):
+    trades = parse_forex(args.ibkr, 'Trades')
+    trades = filter_trades_upto(TAX_YEAR, trades)
+
+    # print(trades)
+    trade_classes = build_forex_classes(trades)
+
+    for symbol, cls in trade_classes.items():
+        # REPORT PRINTING
+        print ("=" * 80)
+        print("Initial Forex Trades: Tax Year: {}-{} {}"
+              .format(TAX_YEAR, TAX_YEAR+1, "Forex: ") + symbol)
+
+        print(cls) # initial portfolio state
+        cls.process_forex() # prints MATCHES
+
+        print("\nRemaining Trades: Tax Year: {}-{} {}"
+              .format(TAX_YEAR, TAX_YEAR+1, "Forex: ") + symbol)
+        print(cls) # final portfolio state
+
+
+def main():
+    parser = argparse.ArgumentParser(description="IBKR UK Tax Reporter")
+    parser.add_argument("--ibkr", nargs='+', type=str, help="List of IBKR Realized Summary CSV files.")
+    parser.add_argument("--tax_year", type=int, default=2023, help="Tax year to report on.")
+    parser.add_argument("-v", "--verbose", action="store_true", help="Increase output verbosity.")
+    parser.add_argument("--options_only", action="store_true", help="Only process options.")
+    parser.add_argument("--shares_only", action="store_true", help="Only process shares.")
+    parser.add_argument("--forex", action="store_true", help="Forex report.")
+    args = parser.parse_args()
+
+    if args.verbose:
+        logging.basicConfig(level=logging.DEBUG, stream=sys.stdout)
+    else:
+        logging.basicConfig(level=logging.INFO, stream=sys.stdout, format="%(message)s")
+
+    if args.options_only and args.shares_only:
+        logging.critical("Cannot specify both options_only and shares_only")
+
+    if args.tax_year:
+        global TAX_YEAR
+        TAX_YEAR = args.tax_year
+
+    if args.forex:
+        forex(args)
+    else:
+        cgt(args)
+
+
+if __name__ == "__main__":
+    main()

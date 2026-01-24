@@ -1,0 +1,24 @@
+[project]
+name = "ibkr-cgt"
+description = "CGT calculator for IBKR"
+version = "0.1.0"
+authors = [{ name = "Jonas Svedas"}]
+readme = "README.md"
+license = { text = "GPL-3.0" }
+requires-python = ">=3.8"
+dependencies = [
+    "pandas",
+]
+
+[tool.setuptools]
+package-dir = {"" = "src"}
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[build-system]
+requires = ["setuptools", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project.scripts]
+ibkr-cgt = "ibkr_cgt.main:main"
