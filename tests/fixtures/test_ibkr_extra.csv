@@ -1,0 +1,4 @@
+Trades,Header,DataDiscriminator,Asset Category,Currency,Symbol,Date/Time,Quantity,T. Price,Proceeds,Comm/Fee,Basis,Realized P/L,Realized P/L %,Code
+Trades,Data,Order,Stocks,USD,META,"2024-01-01, 09:15:00",2,350,700,-0.8,700.8,0,0,O
+Corporate Actions,Header,Asset Category,Currency,Report Date,Date/Time,Description,Quantity,Proceeds,Value,Realized P/L,Code
+Corporate Actions,Data,Stocks,USD,2024-08-15,"2024-08-12, 20:25:00","META(US30303M1027) Split 3 for 1 (META, META PLATFORMS INC, US30303M1027)",10,0,0,0,
