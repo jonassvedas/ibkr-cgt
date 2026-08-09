@@ -9,6 +9,8 @@ pooling), supports shares, options, short positions, and foreign-currency
 trades, and outputs both HMRC-ready totals and detailed per-asset calculations
 for validation.
 
+Web app: https://jonassvedas.github.io/ibkr-cgt/
+
 ## Supported features
 
 - UK Capital Gains Tax calculations for Interactive Brokers (IBKR) accounts

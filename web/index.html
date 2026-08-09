@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>IBKR UK Capital Gains Tax Calculator</title>
+    <link rel="stylesheet" href="styles.css?v=5">
+  </head>
+  <body>
+    <main class="shell">
+      <section class="topbar">
+        <div>
+          <h1>IBKR UK Capital Gains Tax Calculator</h1>
+        </div>
+        <div class="top-actions">
+          <a class="nav-link" href="help.html">Help</a>
+          <div class="status" id="status">Idle</div>
+        </div>
+      </section>
+
+      <section class="workspace">
+        <form class="controls" id="calc-form">
+          <label class="dropzone" for="csv-files" id="dropzone">
+            <input id="csv-files" name="csv-files" type="file" accept=".csv,text/csv" multiple>
+            <span class="drop-title">IBKR CSV statements</span>
+            <span class="drop-meta" id="file-summary">No files selected</span>
+          </label>
+          <ul class="file-list" id="file-list" aria-label="Selected files"></ul>
+
+          <div class="control-grid">
+            <label>
+              Tax year
+              <select id="tax-year" name="tax-year"></select>
+            </label>
+
+            <fieldset>
+              <legend>Assets</legend>
+              <label class="choice">
+                <input type="radio" name="asset-filter" value="all" checked>
+                All
+              </label>
+              <label class="choice">
+                <input type="radio" name="asset-filter" value="shares">
+                Shares
+              </label>
+              <label class="choice">
+                <input type="radio" name="asset-filter" value="options">
+                Options
+              </label>
+            </fieldset>
+          </div>
+
+          <button class="primary" id="calculate" type="submit" disabled>Calculate</button>
+          <button class="secondary" id="download-report" type="button" disabled>Download report</button>
+        </form>
+
+        <section class="results" aria-live="polite">
+          <div class="summary" id="summary">
+            <article>
+              <span>Total gains</span>
+              <strong id="total-gains">-</strong>
+            </article>
+            <article>
+              <span>Total losses</span>
+              <strong id="total-losses">-</strong>
+            </article>
+            <article>
+              <span>Disposals</span>
+              <strong id="total-disposals">-</strong>
+            </article>
+            <article>
+              <span>Proceeds</span>
+              <strong id="total-proceeds">-</strong>
+            </article>
+            <article>
+              <span>Allowable costs</span>
+              <strong id="total-costs">-</strong>
+            </article>
+            <article>
+              <span>Fees</span>
+              <strong id="total-fees">-</strong>
+            </article>
+          </div>
+
+          <div class="asset-table">
+            <div class="table-head">
+              <span>Symbol</span>
+              <span>Type</span>
+              <span>Disposals</span>
+              <span>Gain/Loss</span>
+            </div>
+            <div id="asset-list" class="asset-list">
+              <p class="empty">Select CSV files to calculate.</p>
+            </div>
+          </div>
+        </section>
+      </section>
+
+      <footer class="site-footer">
+        <span>Created by Jonas Svedas.</span>
+        <span>For guidance only; no responsibility is accepted for errors, omissions, or tax filings.</span>
+      </footer>
+    </main>
+
+    <template id="asset-row-template">
+      <details class="asset-row">
+        <summary>
+          <span class="symbol"></span>
+          <span class="asset-type"></span>
+          <span class="disposals"></span>
+          <span class="gain-loss"></span>
+        </summary>
+        <div class="asset-detail">
+          <div class="mini-summary">
+            <span>Proceeds <strong class="proceeds"></strong></span>
+            <span>Costs <strong class="costs"></strong></span>
+            <span>Fees <strong class="fees"></strong></span>
+          </div>
+          <pre class="match-log"></pre>
+          <pre class="final-report"></pre>
+        </div>
+      </details>
+    </template>
+
+    <script src="app.js" type="module"></script>
+  </body>
+</html>

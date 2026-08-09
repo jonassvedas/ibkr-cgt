@@ -1,12 +1,92 @@
 import pandas as pd
 import csv
 import logging
+from io import StringIO
 from ibkr_cgt.trade_class import StockSplit
 
 
+class ParserError(ValueError):
+    pass
+
+
+TRADE_COLUMNS = [
+    'Quantity',
+    'Date/Time',
+    'Comm/Fee',
+    'T. Price',
+    'Symbol',
+    'Currency',
+    'Asset Category',
+]
+
+FOREX_COLUMNS = [
+    'Quantity',
+    'Date/Time',
+    'Comm in GBP',
+    'T. Price',
+    'Proceeds',
+    'Symbol',
+    'Currency',
+]
+
+
+def _rows_from_file(file):
+    with open(file, 'r') as csvfile:
+        csv_reader = csv.reader(csvfile)
+        for row in csv_reader:
+            yield row
+
+
+def _rows_from_text(text):
+    csv_reader = csv.reader(StringIO(text.lstrip('\ufeff')))
+    for row in csv_reader:
+        yield row
+
+
+def _parse_ibkr_rows(row_iterables, table_name="Trades", forex=False):
+    data = []
+    headers = []
+
+    for rows in row_iterables:
+        for row in rows:
+            if not row:
+                continue
+            if table_name in row[0]:
+                if 'Header' == row[1]:
+                    if headers != [] and not forex:
+                        continue
+                    headers = row
+                elif 'Total' == row[1]:
+                    continue
+                elif 'SubTotal' == row[1]:
+                    continue
+                elif forex:
+                    if 'Data' == row[1] and 'Forex' == row[3]:
+                        data.append(row)
+                elif 'Forex' == row[3]:
+                    continue
+                elif 'Data' == row[1]:
+                    data.append(row)
+
+    df = pd.DataFrame(data)
+    df.columns = headers
+    return df
+
+
+def _validate_columns(df, required_columns, context):
+    missing = [column for column in required_columns if column not in df.columns]
+    if missing:
+        raise ParserError(
+            "{} CSV data is missing required column(s): {}. "
+            "Upload IBKR Realized Summary CSV exports that include the Trades section."
+            .format(context, ", ".join(missing))
+        )
+
+
 def format_trades(trades):
+    _validate_columns(trades, TRADE_COLUMNS, "Trades")
     trades['Quantity'] = trades['Quantity'].str.replace(',', '')
-    trades.loc[:, 'Quantity'] = pd.to_numeric(trades['Quantity'], errors='coerce')
+    trades['Quantity'] = pd.to_numeric(trades['Quantity'], errors='coerce')
     trades['Date/Time'] = pd.to_datetime(trades['Date/Time'], format='%Y-%m-%d, %H:%M:%S')
     trades['Comm/Fee'] = pd.to_numeric(trades['Comm/Fee'], errors='coerce')
     trades['T. Price'] = pd.to_numeric(trades['T. Price'], errors='coerce')
@@ -35,35 +115,31 @@ def parse_ibkr_csv(files, table_name="Trades"):
     Parses a list of the default UK IBKR Realized Summary
     report from IBKR UK in english.
     """
+    return _parse_ibkr_rows((_rows_from_file(file) for file in files), table_name)
 
-    data = []
-    headers = []
 
-    for file in files:
-        with open(file, 'r') as csvfile:
-            csv_reader = csv.reader(csvfile)
-            for row in csv_reader:
-                if table_name in row[0]:
-                    if 'Header' == row[1]:
-                        if headers != []:
-                            continue
-                        headers = row
-                    elif 'Total' == row[1]:
-                        continue
-                    elif 'SubTotal' == row[1]:
-                        continue
-                    elif 'Forex' == row[3]:
-                        continue
-                    elif 'Data' == row[1]:
-                        data.append(row)
-
-    df = pd.DataFrame(data)
-    df.columns = headers
-    return df
+def parse_ibkr_csv_texts(texts, table_name="Trades"):
+    return _parse_ibkr_rows((_rows_from_text(text) for text in texts), table_name)
 
 def parse(files, table_name="Trades"):
     logging.debug("Files to process: {}".format(files))
     tmp = parse_ibkr_csv(files, table_name)
+    if tmp.empty:
+        raise ParserError(
+            "No stock or option trade rows were found. Upload one or more IBKR "
+            "Realized Summary CSV exports that include the Trades section."
+        )
+    tmp = format_trades(tmp)
+    return tmp
+
+
+def parse_texts(texts, table_name="Trades"):
+    tmp = parse_ibkr_csv_texts(texts, table_name)
+    if tmp.empty:
+        raise ParserError(
+            "No stock or option trade rows were found. Upload one or more IBKR "
+            "Realized Summary CSV exports that include the Trades section."
+        )
     tmp = format_trades(tmp)
     return tmp
 
@@ -72,26 +148,13 @@ def parse_forex(files, table_name="Trades"):
     Parses a list of the default UK IBKR Realized Summary
     report from IBKR UK in english.
     """
+    df = _parse_ibkr_rows((_rows_from_file(file) for file in files), table_name, forex=True)
+    df = format_forex_trades(df)
+    return df
 
-    data = []
-    headers = []
 
-    for file in files:
-        with open(file, 'r') as csvfile:
-            csv_reader = csv.reader(csvfile)
-            for row in csv_reader:
-                if table_name in row[0]:
-                    if 'Header' == row[1]:
-                        headers = row
-                    elif 'Total' == row[1]:
-                        continue
-                    elif 'SubTotal' == row[1]:
-                        continue
-                    elif 'Data' == row[1] and 'Forex' == row[3]:
-                        data.append(row)
-
-    df = pd.DataFrame(data)
-    df.columns = headers
+def parse_forex_texts(texts, table_name="Trades"):
+    df = _parse_ibkr_rows((_rows_from_text(text) for text in texts), table_name, forex=True)
     df = format_forex_trades(df)
     return df
 
@@ -105,15 +168,15 @@ def parse_stock_splits(files, table_name="Corporate Actions"):
     splits = []
 
     for file in files:
-        with open(file, 'r') as csvfile:
-            csv_reader = csv.reader(csvfile)
-            for row in csv_reader:
-                if table_name in row[0]:
-                    if 'Header' == row[1]:
-                        headers = row
-                    elif 'Data' == row[1] and 'Stocks' == row[2]:
-                        data = dict(zip(headers, row))
-                        splits.append(StockSplit(data))
+        for row in _rows_from_file(file):
+            if not row:
+                continue
+            if table_name in row[0]:
+                if 'Header' == row[1]:
+                    headers = row
+                elif 'Data' == row[1] and 'Stocks' == row[2]:
+                    data = dict(zip(headers, row))
+                    splits.append(StockSplit(data))
 
     # convert to dict
     res = {}
@@ -124,9 +187,32 @@ def parse_stock_splits(files, table_name="Corporate Actions"):
     return res
 
 
+def parse_stock_splits_texts(texts, table_name="Corporate Actions"):
+    splits = []
+
+    for text in texts:
+        for row in _rows_from_text(text):
+            if not row:
+                continue
+            if table_name in row[0]:
+                if 'Header' == row[1]:
+                    headers = row
+                elif 'Data' == row[1] and 'Stocks' == row[2]:
+                    data = dict(zip(headers, row))
+                    splits.append(StockSplit(data))
+
+    res = {}
+    for split in splits:
+        if split.get_symbol() not in res:
+            res[split.get_symbol()] = []
+        res[split.get_symbol()].append(split)
+    return res
+
+
 def format_forex_trades(trades):
+    _validate_columns(trades, FOREX_COLUMNS, "Forex trades")
     trades['Quantity'] = trades['Quantity'].str.replace(',', '')
-    trades.loc[:, 'Quantity'] = pd.to_numeric(trades['Quantity'], errors='coerce')
+    trades['Quantity'] = pd.to_numeric(trades['Quantity'], errors='coerce')
     trades['Date/Time'] = pd.to_datetime(trades['Date/Time'], format='%Y-%m-%d, %H:%M:%S')
     trades['Comm in GBP'] = pd.to_numeric(trades['Comm in GBP'], errors='coerce')
     trades['T. Price'] = pd.to_numeric(trades['T. Price'], errors='coerce')

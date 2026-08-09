@@ -15,23 +15,33 @@ def print_all_trades_as_cgtcalc(trade_classes):
             continue
         print(trade.to_ctg_calculator_format())
 
-def build_trade_classes(trades, splits=None):
+def build_trade_classes(trades, splits=None, tax_year=None, stamp_duty=None):
+    if tax_year is None:
+        tax_year = TAX_YEAR
+    if stamp_duty is None:
+        stamp_duty = STAMP_DUTY
+
     trade_classes = {}
     for _, row in trades.iterrows():
         symbol = row['Symbol']
         if symbol not in trade_classes:
-            trade_classes[symbol] = TradeClass(stamp_duty=STAMP_DUTY, tax_year=TAX_YEAR)
+            trade_classes[symbol] = TradeClass(stamp_duty=stamp_duty, tax_year=tax_year)
             if splits and symbol in splits:
                 trade_classes[symbol].add_stock_splits(splits[symbol])
         trade_classes[symbol].add_trade(row)
     return trade_classes
 
-def build_forex_classes(trades):
+def build_forex_classes(trades, tax_year=None, stamp_duty=None):
+    if tax_year is None:
+        tax_year = TAX_YEAR
+    if stamp_duty is None:
+        stamp_duty = STAMP_DUTY
+
     trade_classes = {}
     for _, row in trades.iterrows():
         symbol = row['Symbol']
         if symbol not in trade_classes:
-            trade_classes[symbol] = TradeClass(stamp_duty=STAMP_DUTY, tax_year=TAX_YEAR)
+            trade_classes[symbol] = TradeClass(stamp_duty=stamp_duty, tax_year=tax_year)
         trade_classes[symbol].add_forex(row)
     return trade_classes
 

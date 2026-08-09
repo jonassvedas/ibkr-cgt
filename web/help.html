@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Help - IBKR UK Capital Gains Tax Calculator</title>
+    <link rel="stylesheet" href="styles.css?v=5">
+  </head>
+  <body>
+    <main class="shell help-shell">
+      <section class="topbar">
+        <div>
+          <h1>Help</h1>
+        </div>
+        <div class="top-actions">
+          <a class="nav-link" href="index.html">Calculator</a>
+        </div>
+      </section>
+
+      <article class="help-page">
+        <section>
+          <h2>Export CSV Files From Interactive Brokers</h2>
+          <ol>
+            <li>Open Interactive Brokers and go to Portfolio.</li>
+            <li>Go to Performance &amp; Reports, then Statements.</li>
+            <li>Select Realized Summary.</li>
+            <li>Set Period to Custom Date Range.</li>
+            <li>Choose a range that covers your account history, not only the year you are reporting.</li>
+            <li>Download the statement as CSV.</li>
+          </ol>
+        </section>
+
+        <section>
+          <h2>Which Files To Upload</h2>
+          <p>
+            Upload one or more IBKR Realized Summary CSV exports. Multiple files are combined before calculation.
+          </p>
+          <p>
+            For UK Capital Gains Tax, include reports from previous tax years where possible, ideally from account inception.
+            Also include at least 30 days after the tax year ends. This is needed for Section 104 pooling, the 30-day
+            matching rule, and positions that span tax years.
+          </p>
+          <p>
+            Uploading only a single tax-year statement can produce incorrect results when earlier holdings or later
+            matching purchases are relevant.
+          </p>
+        </section>
+
+        <section>
+          <h2>Calculation Approach</h2>
+          <p>
+            The calculator applies UK share matching rules in order: same-day matching, acquisitions within 30 days after
+            a disposal, then the Section 104 pool. It supports shares, listed options, long and short positions,
+            commissions and fees, and stock split corporate actions found in the IBKR export.
+          </p>
+          <p>
+            Trades in USD are converted to GBP using bundled daily Bank of England exchange-rate files. The tax-year
+            selector is limited to years covered by those bundled FX files.
+          </p>
+          <p>
+            The output provides the figures used for the Self Assessment Capital Gains Tax return: total disposal
+            proceeds, allowable costs, gains, losses, fees, and number of disposals. The downloadable report also includes
+            per-asset detail so the matching can be reviewed.
+          </p>
+        </section>
+
+        <section>
+          <h2>Why Use This Calculator</h2>
+          <p>
+            The project is open source and the report shows the calculation breakdown rather than only final totals.
+            Your IBKR account does not need to be denominated in sterling: supported foreign-currency trades are converted
+            automatically using the bundled FX data.
+          </p>
+        </section>
+
+        <section>
+          <h2>Privacy</h2>
+          <p>
+            The GitHub Pages app is static. CSV files are read in your browser and calculations run locally through
+            Pyodide in a Web Worker. The app does not need a backend service to process uploads.
+          </p>
+        </section>
+
+        <section class="disclaimer">
+          <h2>Disclaimer</h2>
+          <p>
+            This tool is intended to assist with UK Capital Gains Tax calculations. You are responsible for reviewing the
+            output and submitting accurate figures to HMRC.
+          </p>
+          <p>
+            If you find an issue with the calculation or CSV handling, report it on
+            <a href="https://github.com/jonassvedas/ibkr-cgt/issues">GitHub Issues</a> with enough detail to reproduce it.
+          </p>
+        </section>
+      </article>
+
+      <footer class="site-footer">
+        <span>Created by Jonas Svedas.</span>
+        <span>For guidance only; no responsibility is accepted for errors, omissions, or tax filings.</span>
+      </footer>
+    </main>
+  </body>
+</html>

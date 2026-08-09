@@ -1,7 +1,14 @@
 import unittest
 from pathlib import Path
 
-from ibkr_cgt.parser import parse, parse_forex, parse_ibkr_csv, parse_stock_splits
+from ibkr_cgt.parser import (
+    ParserError,
+    parse,
+    parse_forex,
+    parse_ibkr_csv,
+    parse_stock_splits,
+    parse_texts,
+)
 
 
 class TestParser(unittest.TestCase):
@@ -32,6 +39,30 @@ class TestParser(unittest.TestCase):
         self.assertEqual(trades["Comm/Fee"].tolist(), [-0.8, -1.25, 0.5, -0.75])
         self.assertEqual(trades["T. Price"].tolist(), [350.0, 1234.56, 422.03, 3.5])
         self.assertTrue(trades["Date/Time"].is_monotonic_increasing)
+
+    def test_parse_texts_matches_file_parser(self):
+        file_trades = parse([str(self.full_fixture), str(self.extra_fixture)])
+        text_trades = parse_texts([
+            self.full_fixture.read_text(),
+            self.extra_fixture.read_text(),
+        ])
+
+        self.assertEqual(file_trades["Symbol"].tolist(), text_trades["Symbol"].tolist())
+        self.assertEqual(file_trades["Quantity"].tolist(), text_trades["Quantity"].tolist())
+        self.assertEqual(file_trades["Comm/Fee"].tolist(), text_trades["Comm/Fee"].tolist())
+
+    def test_parse_texts_rejects_csv_without_trade_rows(self):
+        with self.assertRaisesRegex(ParserError, "No stock or option trade rows"):
+            parse_texts(["Statement,Header,Field Name,Field Value\n"])
+
+    def test_parse_texts_rejects_missing_required_trade_columns(self):
+        csv_text = "\n".join([
+            "Trades,Header,DataDiscriminator,Asset Category,Currency,Symbol,Date/Time,T. Price,Comm/Fee",
+            "Trades,Data,Order,Stocks,USD,AVGO,\"2024-01-03, 09:30:00\",1234.56,-1.25",
+        ])
+
+        with self.assertRaisesRegex(ParserError, "missing required column\\(s\\): Quantity"):
+            parse_texts([csv_text])
 
     def test_parse_forex_returns_only_forex_rows_with_numeric_fields(self):
         trades = parse_forex([str(self.full_fixture)])
