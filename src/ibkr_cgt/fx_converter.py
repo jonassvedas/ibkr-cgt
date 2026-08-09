@@ -17,6 +17,10 @@ class FXConverter(metaclass=SingletonMeta):
         self.min_date = self.fx_rates['date'].min()
         self.max_date = self.fx_rates['date'].max()
 
+    @classmethod
+    def reset(cls):
+        type(cls)._instances.pop(cls, None)
+
     def get(self, date: datetime):
         assert date >= self.min_date, f"Date {date} is before the first date in the FX dataset"
         assert date <= self.max_date, f"Date {date} is after the last date in the FX dataset"
