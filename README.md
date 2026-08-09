@@ -24,6 +24,8 @@ for validation.
   - same-day rule
   - 30-day bed and breakfast rule
   - Section 104 pooling
+- Traded options of the same series are matched using the same identification
+  order: same-day, 30-day, then Section 104 pooling
 - Stock splits corporate action
 - IBKR commissions and fees
 - Trades in USD, with calculations performed in GBP

@@ -335,7 +335,7 @@ class FunctionalCgtRulesTest(unittest.TestCase):
             disposals=1,
         )
 
-    def test_same_day_option_matching_applies_before_fifo(self):
+    def test_same_day_option_matching_applies_before_section_104_pool(self):
         trades = [
             self.ibkr_option("B", "01/01/2024", "OPT 19APR24 100 C", 1, 1),
             self.ibkr_option("B", "01/02/2024", "OPT 19APR24 100 C", 1, 4),
@@ -354,7 +354,7 @@ class FunctionalCgtRulesTest(unittest.TestCase):
             disposals=1,
         )
 
-    def test_options_use_fifo_not_30_day_bed_and_breakfast_matching(self):
+    def test_options_apply_30_day_bed_and_breakfast_matching(self):
         trades = [
             self.ibkr_option("B", "01/01/2024", "OPT 19APR24 100 P", 1, 1),
             self.ibkr_option("S", "01/02/2024", "OPT 19APR24 100 P", 1, 2),
@@ -365,11 +365,30 @@ class FunctionalCgtRulesTest(unittest.TestCase):
 
         self.assert_metrics(
             trade_class,
+            gains=0,
+            losses=-300,
+            fees=0,
+            disposal_proceeds=200,
+            allowable_costs=500,
+            disposals=1,
+        )
+
+    def test_options_use_section_104_pool_after_same_day_and_30_day_rules(self):
+        trades = [
+            self.ibkr_option("B", "01/01/2024", "OPT 19APR24 100 P", 1, 1),
+            self.ibkr_option("B", "01/02/2024", "OPT 19APR24 100 P", 1, 5),
+            self.ibkr_option("S", "01/04/2024", "OPT 19APR24 100 P", 1, 4),
+        ]
+
+        trade_class = self.process_ibkr_trades(trades)
+
+        self.assert_metrics(
+            trade_class,
             gains=100,
             losses=0,
             fees=0,
-            disposal_proceeds=200,
-            allowable_costs=100,
+            disposal_proceeds=400,
+            allowable_costs=300,
             disposals=1,
         )
 

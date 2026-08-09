@@ -277,10 +277,7 @@ class TradeClass:
                         self.same_day_rule_match(pending_buy_fifo, trade)
                     else:
                         # Clear pending buy fifo
-                        if self.is_option():
-                            pending_buy_fifo.append(trade)
-                        else:
-                            self.add_list_to_pool(pending_buy_fifo)
+                        self.add_list_to_pool(pending_buy_fifo)
 
                 # Check if the trade is a bed and breakfast sale
                 if not trade.is_matched():
@@ -299,20 +296,11 @@ class TradeClass:
                             break
 
                 if not trade.is_matched():
-                    if self.is_option(): # OPTIONS do FIFO style
-                        for buy in pending_buy_fifo:
-                            # pending buy is never popped after match, ok but inefficient
-                            match = buy.match(trade)
-                            self.update_metrics(trade, buy, match)
-                            if trade.is_matched():
-                                break
-
-                    else: # SHARES DO SECTION 104 HOLDING
-                        logging.debug("section 104 holding match")
-                        match = self.pool.match(trade)
-                        self.update_metrics(trade, self.pool, match)
-                        if not trade.is_matched():
-                            pending_sell_fifo.append(trade)
+                    logging.debug("section 104 holding match")
+                    match = self.pool.match(trade)
+                    self.update_metrics(trade, self.pool, match)
+                    if not trade.is_matched():
+                        pending_sell_fifo.append(trade)
 
 
 
@@ -353,7 +341,7 @@ class TradeClass:
         s += Trade.get_headers() + "\n"
         for trade in self.all_trades:
             s += str(trade) + "\n"
-        if not self.is_option() and self.processed:
+        if self.processed:
             s += str(self.pool) + "\n"
 
         if self.splits:
