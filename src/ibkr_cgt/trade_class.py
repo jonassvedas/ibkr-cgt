@@ -148,17 +148,15 @@ class TradeClass:
         return tr
 
     def merge_same_day_trades(self, trades):
-        tmp = self.do_merge(trades, True)
-        tmp = self.do_merge(tmp, False)
+        tmp = self.do_merge(trades, buy=True)
+        tmp = self.do_merge(tmp, buy=False)
         return tmp
 
-    # TODO is this is not needed anymore because of the merge_same_day_trades simplify
     def same_day_rule_match(self, fifo_ref, trade):
         for prev_trade in fifo_ref:
             if prev_trade.get_date() == trade.get_date():
                 match = prev_trade.match(trade)
-                if trade.is_sell():
-                    self.update_metrics(trade, prev_trade, match)
+                self.update_metrics(trade, prev_trade, match)
                 if trade.is_matched():
                     logging.debug("matched using same day rule")
                     res = True
