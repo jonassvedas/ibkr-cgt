@@ -297,3 +297,57 @@ def parse_transfers(files):
     res = res.sort_values(by='Date/Time')
     return res
 
+
+EQUATE_PLUS_COLUMNS = [
+    'Allocation date',
+    'Quantity',
+    'Purchase FMV',
+]
+
+
+def parse_equate_plus(files):
+    """
+    Parses one or more Equate Plus CSV export files.
+    Extracts the stock symbol from the filename.
+    """
+    import re
+    import os
+
+    all_lots = []
+    for file in files:
+        # Extract symbol from filename, e.g. shares-IBM Common Stock.csv -> IBM
+        filename = os.path.basename(file)
+        match = re.search(r'shares-(\w+)', filename)
+        symbol = match.group(1) if match else "UNKNOWN"
+
+        df = pd.read_csv(file)
+        _validate_columns(df, EQUATE_PLUS_COLUMNS, "Equate Plus")
+
+        # Clean columns:
+        # Quantity
+        df['Quantity'] = df['Quantity'].astype(str).str.replace(',', '')
+        df['Quantity'] = pd.to_numeric(df['Quantity'], errors='coerce')
+
+        # Purchase FMV
+        df['Purchase FMV'] = df['Purchase FMV'].astype(str).str.replace(',', '')
+        df['Purchase FMV'] = pd.to_numeric(df['Purchase FMV'], errors='coerce')
+
+        # Drop rows where Purchase FMV or Quantity is NaN
+        df = df.dropna(subset=['Quantity', 'Purchase FMV'])
+
+        # Parse Allocation Date: e.g., "8 Jun 2026"
+        df['Allocation date'] = pd.to_datetime(df['Allocation date'], format='%d %b %Y', errors='coerce')
+        df = df.dropna(subset=['Allocation date'])
+
+        for _, row in df.iterrows():
+            all_lots.append({
+                'Symbol': symbol,
+                'Allocation date': row['Allocation date'],
+                'Quantity': float(row['Quantity']),
+                'Purchase FMV': float(row['Purchase FMV']),
+                'RemainingQuantity': float(row['Quantity']),
+            })
+
+    return all_lots
+
+

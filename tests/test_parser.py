@@ -9,6 +9,7 @@ from ibkr_cgt.parser import (
     parse_stock_splits,
     parse_texts,
     parse_transfers,
+    parse_equate_plus,
 )
 
 
@@ -20,6 +21,7 @@ class TestParser(unittest.TestCase):
         cls.full_fixture = fixtures / "test_ibkr_full.csv"
         cls.extra_fixture = fixtures / "test_ibkr_extra.csv"
         cls.transfers_fixture = fixtures / "test_transfers.csv"
+        cls.equate_plus_fixture = fixtures / "shares-IBM.csv"
 
     def test_parse_ibkr_csv_excludes_forex_and_summary_rows(self):
         trades = parse_ibkr_csv([str(self.full_fixture)])
@@ -91,4 +93,21 @@ class TestParser(unittest.TestCase):
         self.assertEqual(transfers["TransferPrice"].tolist(), [112.818581293, 123.860991021, 150.0])
         self.assertEqual(transfers["Direction"].tolist(), ["IN", "IN", "OUT"])
         self.assertTrue(transfers["Date/Time"].is_monotonic_increasing)
+
+    def test_parse_equate_plus_extracts_symbol_and_filters_empty_fmv(self):
+        lots = parse_equate_plus([str(self.equate_plus_fixture)])
+
+        # Verify only rows with FMV are parsed (row 2 and 4 in fixture, row 3 is skipped)
+        self.assertEqual(len(lots), 2)
+        self.assertEqual(lots[0]["Symbol"], "IBM")
+        self.assertEqual(lots[0]["Quantity"], 1.69219)
+        self.assertEqual(lots[0]["Purchase FMV"], 284.97)
+        self.assertEqual(lots[0]["RemainingQuantity"], 1.69219)
+        self.assertEqual(lots[0]["Allocation date"].strftime("%Y-%m-%d"), "2026-06-08")
+
+        self.assertEqual(lots[1]["Symbol"], "IBM")
+        self.assertEqual(lots[1]["Quantity"], 2.07543)
+        self.assertEqual(lots[1]["Purchase FMV"], 231.46)
+        self.assertEqual(lots[1]["Allocation date"].strftime("%Y-%m-%d"), "2026-08-06")
+
 

@@ -938,7 +938,66 @@ class FunctionalCgtRulesTest(unittest.TestCase):
         self.assertEqual(trade_class.pool.remaining_quantity, 100.0)
         self.assertEqual(trade_class.pool.unit_price, 20.0)
 
+    def test_transfer_reconciliation_with_espp(self):
+        from ibkr_cgt.main import reconcile_transfers_with_espp
+        import pandas as pd
+
+        # Create sample transfers DataFrame
+        transfers_df = pd.DataFrame([
+            {
+                'Symbol': 'IBM',
+                'Date': '20240930',
+                'Date/Time': datetime(2024, 9, 30),
+                'Direction': 'IN',
+                'Quantity': 3.186,
+                'TransferPrice': 112.81858,
+                'CurrencyPrimary': 'USD'
+            },
+            {
+                'Symbol': 'IBM',
+                'Date': '20240930',
+                'Date/Time': datetime(2024, 9, 30),
+                'Direction': 'IN',
+                'Quantity': 3.007,
+                'TransferPrice': 123.86099,
+                'CurrencyPrimary': 'USD'
+            }
+        ])
+
+        # Create sample ESPP lots list of dicts
+        espp_lots = [
+            {
+                'Symbol': 'IBM',
+                'Allocation date': datetime(2023, 12, 15),
+                'Quantity': 10.0,
+                'Purchase FMV': 112.818581293,
+                'RemainingQuantity': 10.0
+            },
+            {
+                'Symbol': 'IBM',
+                'Allocation date': datetime(2024, 6, 15),
+                'Quantity': 3.007,
+                'Purchase FMV': 123.860991021,
+                'RemainingQuantity': 3.007
+            }
+        ]
+
+        reconciled = reconcile_transfers_with_espp(transfers_df, espp_lots)
+
+        # The first transfer (3.186 @ 112.81858) is a partial match on the first ESPP lot (10.0 @ 112.81858).
+        # Its date should be overwritten with 2023-12-15.
+        self.assertEqual(reconciled.loc[0, 'Date/Time'], datetime(2023, 12, 15))
+        self.assertEqual(reconciled.loc[0, 'Date'], '20231215')
+        self.assertEqual(espp_lots[0]['RemainingQuantity'], 10.0 - 3.186)
+
+        # The second transfer (3.007 @ 123.86099) is an exact match on the second ESPP lot.
+        # Its date should be overwritten with 2024-06-15.
+        self.assertEqual(reconciled.loc[1, 'Date/Time'], datetime(2024, 6, 15))
+        self.assertEqual(reconciled.loc[1, 'Date'], '20240615')
+        self.assertEqual(espp_lots[1]['RemainingQuantity'], 0.0)
+
 
 if __name__ == "__main__":
     unittest.main()
+
 

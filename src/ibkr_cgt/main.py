@@ -4,7 +4,7 @@ import logging
 from datetime import datetime
 from ibkr_cgt.fx_converter import FXConverter
 from ibkr_cgt.trade_class import TradeClass
-from ibkr_cgt.parser import parse, parse_forex, parse_stock_splits, parse_transfers
+from ibkr_cgt.parser import parse, parse_forex, parse_stock_splits, parse_transfers, parse_equate_plus
 
 STAMP_DUTY = 0.000
 TAX_YEAR = 2023
@@ -63,6 +63,65 @@ def filter_trades_upto(tax_year, trades):
     # return all trade up to current financial year end + 1 month for B&B rule
     return trades[trades['Date/Time'] <= datetime(tax_year + 1, 4 + 1, 5)]
 
+def reconcile_transfers_with_espp(transfers, espp_lots):
+    """
+    Reconciles transfer IN dates and prices with original ESPP purchases from Equate Plus.
+    Overwrites transfer Date/Time and Date with matching ESPP Allocation date.
+    """
+    for idx, row in transfers.iterrows():
+        if row['Direction'] != 'IN':
+            continue
+
+        symbol = row['Symbol']
+        qty = row['Quantity']
+        price = row['TransferPrice']
+
+        # Find candidates
+        candidates = []
+        for lot in espp_lots:
+            if lot['Symbol'] == symbol:
+                price_diff = abs(lot['Purchase FMV'] - price)
+                # Relative tolerance of 0.1% or absolute tolerance of 0.05
+                if (price_diff / price <= 0.001) or (price_diff <= 0.05):
+                    if lot['RemainingQuantity'] > 0:
+                        candidates.append((price_diff, lot))
+
+        # Sort candidates by price difference
+        candidates.sort(key=lambda x: x[0])
+
+        # Try to find a match
+        matched = False
+        for _, lot in candidates:
+            # If the lot has enough remaining quantity, match fully
+            if lot['RemainingQuantity'] >= qty - 0.0001:
+                lot['RemainingQuantity'] -= qty
+                transfers.at[idx, 'Date/Time'] = lot['Allocation date']
+                transfers.at[idx, 'Date'] = lot['Allocation date'].strftime('%Y%m%d')
+
+                # Check if exact quantity match (within 0.01)
+                if abs(lot['Quantity'] - qty) <= 0.01:
+                    logging.info(f"RECONCILED: Transfer IN of {qty:.3f} {symbol} shares on {row['Date']} matched exactly with ESPP purchase on {lot['Allocation date'].strftime('%Y-%m-%d')} (Price: {price})")
+                else:
+                    logging.info(f"RECONCILED: Transfer IN of {qty:.3f} {symbol} shares on {row['Date']} matched with ESPP purchase on {lot['Allocation date'].strftime('%Y-%m-%d')}")
+                    logging.debug(f"DEBUG: Partial match: Transfer IN of {qty:.3f} {symbol} shares matched with ESPP lot of {lot['Quantity']:.3f} shares on {lot['Allocation date'].strftime('%Y-%m-%d')} (Price: {price})")
+                matched = True
+                break
+
+        # If no lot had enough remaining quantity, but we have candidates, match the first candidate partially
+        if not matched and candidates:
+            _, lot = candidates[0]
+            matched_qty = lot['RemainingQuantity']
+            lot['RemainingQuantity'] = 0
+            transfers.at[idx, 'Date/Time'] = lot['Allocation date']
+            transfers.at[idx, 'Date'] = lot['Allocation date'].strftime('%Y%m%d')
+            logging.warning(f"WARNING: Transfer IN of {qty:.3f} {symbol} shares on {row['Date']} partially matched with ESPP purchase of {lot['Quantity']:.3f} shares (remaining {matched_qty:.3f}) on {lot['Allocation date'].strftime('%Y-%m-%d')}. Overwriting date with ESPP date.")
+            matched = True
+
+        if not matched:
+            logging.warning(f"WARNING: Could not reconcile Transfer IN of {qty:.3f} {symbol} shares on {row['Date']} at price {price} with any ESPP purchase lot.")
+
+    return transfers
+
 def cgt(args=None):
     # Instantiate the FXConverter Singleton
     FXConverter('fx_rates')
@@ -83,6 +142,11 @@ def cgt(args=None):
         print("=" * 80)
         
         transfers = parse_transfers(args.transfers)
+        
+        if args.equate_plus_espp:
+            espp_lots = parse_equate_plus(args.equate_plus_espp)
+            transfers = reconcile_transfers_with_espp(transfers, espp_lots)
+            
         transfers = filter_trades_upto(TAX_YEAR, transfers)
 
     trade_classes = build_trade_classes(trades, splits, TAX_YEAR, STAMP_DUTY, transfers)
@@ -167,6 +231,7 @@ def main():
     parser = argparse.ArgumentParser(description="IBKR UK Tax Reporter")
     parser.add_argument("--ibkr", nargs='+', type=str, help="List of IBKR Realized Summary CSV files.")
     parser.add_argument("--transfers", nargs='+', type=str, help="List of IBKR Transfers CSV files.")
+    parser.add_argument("--equate-plus-espp", nargs='+', type=str, help="List of Equate Plus CSV export files.")
     parser.add_argument("--tax_year", type=int, default=2023, help="Tax year to report on.")
     parser.add_argument("-v", "--verbose", action="store_true", help="Increase output verbosity.")
     parser.add_argument("--options_only", action="store_true", help="Only process options.")
