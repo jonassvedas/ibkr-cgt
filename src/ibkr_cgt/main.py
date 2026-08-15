@@ -106,12 +106,12 @@ def cgt(args=None):
 
     if STAMP_DUTY != 0:
         print("Stamp Duty: ", STAMP_DUTY)
-    print("Total Gains: ", total_gains)
-    print("Total Loss:", total_losses)
-    print("Total Disposals: ", total_disposals)
-    print("Total Disposal Proceeds: ", total_disposal_proceeds)
-    print("Total Allowable Costs: ", total_allowable_costs)
-    print("Total Fees: ", total_fees)
+    print("Total Gains:  {:.2f}".format(total_gains))
+    print("Total Loss: {:.2f}".format(total_losses))
+    print("Total Disposals:  {}".format(total_disposals))
+    print("Total Disposal Proceeds:  {:.2f}".format(total_disposal_proceeds))
+    print("Total Allowable Costs:  {:.2f}".format(total_allowable_costs))
+    print("Total Fees:  {:.2f}".format(total_fees))
     # convert_to_cgtcalc_format(trades)
 
 def forex(args=None):

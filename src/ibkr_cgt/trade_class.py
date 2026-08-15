@@ -319,7 +319,7 @@ class TradeClass:
         self.income += match * (sell.unit_price - buy.unit_price)
         profit = match * ((sell.unit_price - sell.unit_fee) - (buy.unit_price + buy.unit_fee))
 
-        str_profit = "{} * (({:.2f} + {:.6f}) - ({:.2f} - {:.6f}))".format(
+        str_profit = "{} * (({:.2f} + {:.2f}) - ({:.2f} - {:.2f}))".format(
             match, buy.unit_price, buy.unit_fee, sell.unit_price, sell.unit_fee)
 
         if profit >= 0:
@@ -354,10 +354,10 @@ class TradeClass:
             s += "{:<15} {}\n".format("Number of disposals:", self.disposals)
             s += "{:<15} £{:.2f}\n".format("Disposal proceeds:", self.disposal_proceeds)
             s += "{:<15} £{:.2f}\n".format("Allowable costs:", self.allowable_costs)
-            s += "{:<15} £{}\n".format("Gains:", self.gains)
-            s += "{:<15} £{}\n".format("Losses:", self.losses)
-            s += "{:<15} £{}\n".format("Fees:", self.fees)
-            s += "{:<15} £{}\n".format("Income:", self.income)
+            s += "{:<15} £{:.2f}\n".format("Gains:", self.gains)
+            s += "{:<15} £{:.2f}\n".format("Losses:", self.losses)
+            s += "{:<15} £{:.2f}\n".format("Fees:", self.fees)
+            s += "{:<15} £{:.2f}\n".format("Income:", self.income)
         return s
 
 
