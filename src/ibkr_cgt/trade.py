@@ -60,11 +60,11 @@ class Trade:
         s = "-" * 80 + "\n"
         s += "MATCHED {} {} of [{}] with [{}]\n".format(match, self.get_asset_type(), self.id, trade.id)
         if short:
-            s += "Avg. Sell: £{:.2f} - Fees: £{:.6f} = £{:.2f}\n".format(self.unit_price, self.unit_fee, self.unit_price - self.unit_fee)
-            s += "Avg. Buy : £{:.2f} + Fees: £{:.6f} = £{:.2f}\n".format(trade.unit_price, self.unit_fee, trade.unit_price + self.unit_fee)
+            s += "Avg. Sell: £{:.2f} - Fees: £{:.2f} = £{:.2f}\n".format(self.unit_price, self.unit_fee, self.unit_price - self.unit_fee)
+            s += "Avg. Buy : £{:.2f} + Fees: £{:.2f} = £{:.2f}\n".format(trade.unit_price, self.unit_fee, trade.unit_price + self.unit_fee)
         else:
-            s += "Avg. Buy : £{:.2f} + Fees: £{:.6f} = £{:.2f}\n".format(self.unit_price, self.unit_fee, self.unit_price + self.unit_fee)
-            s += "Avg. Sell: £{:.2f} - Fees: £{:.6f} = £{:.2f}\n".format(trade.unit_price, self.unit_fee, trade.unit_price - self.unit_fee)
+            s += "Avg. Buy : £{:.2f} + Fees: £{:.2f} = £{:.2f}\n".format(self.unit_price, self.unit_fee, self.unit_price + self.unit_fee)
+            s += "Avg. Sell: £{:.2f} - Fees: £{:.2f} = £{:.2f}\n".format(trade.unit_price, self.unit_fee, trade.unit_price - self.unit_fee)
 
         logging.info(s)
         return match
