@@ -964,36 +964,45 @@ class FunctionalCgtRulesTest(unittest.TestCase):
             }
         ])
 
-        # Create sample ESPP lots list of dicts
+        # Create sample ESPP lots list of dicts (with same Purchase FMV and Price to test inflation)
         espp_lots = [
             {
                 'Symbol': 'IBM',
                 'Allocation date': datetime(2023, 12, 15),
                 'Quantity': 10.0,
-                'Purchase FMV': 112.818581293,
+                'Purchase Price': 112.81858,
+                'Purchase FMV': 112.81858,
                 'RemainingQuantity': 10.0
             },
             {
                 'Symbol': 'IBM',
                 'Allocation date': datetime(2024, 6, 15),
                 'Quantity': 3.007,
-                'Purchase FMV': 123.860991021,
+                'Purchase Price': 123.86099,
+                'Purchase FMV': 123.86099,
                 'RemainingQuantity': 3.007
             }
         ]
 
-        reconciled = reconcile_transfers_with_espp(transfers_df, espp_lots)
+        # Use 15% discount for IBM
+        discounts = {'IBM': 0.15}
+
+        reconciled = reconcile_transfers_with_espp(transfers_df, espp_lots, discounts)
 
         # The first transfer (3.186 @ 112.81858) is a partial match on the first ESPP lot (10.0 @ 112.81858).
         # Its date should be overwritten with 2023-12-15.
+        # Its TransferPrice should be inflated to 112.81858 / 0.85 = 132.72774...
         self.assertEqual(reconciled.loc[0, 'Date/Time'], datetime(2023, 12, 15))
         self.assertEqual(reconciled.loc[0, 'Date'], '20231215')
+        self.assertAlmostEqual(reconciled.loc[0, 'TransferPrice'], 112.81858 / 0.85)
         self.assertEqual(espp_lots[0]['RemainingQuantity'], 10.0 - 3.186)
 
         # The second transfer (3.007 @ 123.86099) is an exact match on the second ESPP lot.
         # Its date should be overwritten with 2024-06-15.
+        # Its TransferPrice should be inflated to 123.86099 / 0.85 = 145.71881...
         self.assertEqual(reconciled.loc[1, 'Date/Time'], datetime(2024, 6, 15))
         self.assertEqual(reconciled.loc[1, 'Date'], '20240615')
+        self.assertAlmostEqual(reconciled.loc[1, 'TransferPrice'], 123.86099 / 0.85)
         self.assertEqual(espp_lots[1]['RemainingQuantity'], 0.0)
 
 

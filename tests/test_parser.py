@@ -95,7 +95,7 @@ class TestParser(unittest.TestCase):
         self.assertTrue(transfers["Date/Time"].is_monotonic_increasing)
 
     def test_parse_equate_plus_extracts_symbol_and_filters_empty_fmv(self):
-        lots = parse_equate_plus([str(self.equate_plus_fixture)])
+        lots = parse_equate_plus([("IBM", str(self.equate_plus_fixture))])
 
         # Verify only rows with FMV are parsed (row 2 and 4 in fixture, row 3 is skipped)
         self.assertEqual(len(lots), 2)

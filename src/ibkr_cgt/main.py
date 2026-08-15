@@ -63,11 +63,22 @@ def filter_trades_upto(tax_year, trades):
     # return all trade up to current financial year end + 1 month for B&B rule
     return trades[trades['Date/Time'] <= datetime(tax_year + 1, 4 + 1, 5)]
 
-def reconcile_transfers_with_espp(transfers, espp_lots):
+def reconcile_transfers_with_espp(transfers, espp_lots, espp_discounts=None):
     """
     Reconciles transfer IN dates and prices with original ESPP purchases from Equate Plus.
     Overwrites transfer Date/Time and Date with matching ESPP Allocation date.
     """
+    # Apply ESPP discounts to inflate purchase prices to FMV if needed
+    if espp_discounts:
+        for lot in espp_lots:
+            symbol = lot['Symbol']
+            if symbol in espp_discounts:
+                discount = espp_discounts[symbol]
+                if lot['Purchase FMV'] == lot['Purchase Price']:
+                    inflated_fmv = lot['Purchase Price'] / (1.0 - discount)
+                    lot['Purchase FMV'] = inflated_fmv
+                    logging.info(f"INFLATED: Reconstructed FMV for {symbol} lot on {lot['Allocation date'].strftime('%Y-%m-%d')} from discounted price {lot['Purchase Price']} to FMV {inflated_fmv:.4f} using {discount*100}% discount.")
+
     for idx, row in transfers.iterrows():
         if row['Direction'] != 'IN':
             continue
@@ -80,11 +91,15 @@ def reconcile_transfers_with_espp(transfers, espp_lots):
         candidates = []
         for lot in espp_lots:
             if lot['Symbol'] == symbol:
-                price_diff = abs(lot['Purchase FMV'] - price)
+                # Compare TransferPrice with both Purchase Price and Purchase FMV
+                price_diff_fmv = abs(lot['Purchase FMV'] - price)
+                price_diff_price = abs(lot.get('Purchase Price', lot['Purchase FMV']) - price)
+                min_diff = min(price_diff_fmv, price_diff_price)
+                
                 # Relative tolerance of 0.1% or absolute tolerance of 0.05
-                if (price_diff / price <= 0.001) or (price_diff <= 0.05):
+                if (min_diff / price <= 0.001) or (min_diff <= 0.05):
                     if lot['RemainingQuantity'] > 0:
-                        candidates.append((price_diff, lot))
+                        candidates.append((min_diff, lot))
 
         # Sort candidates by price difference
         candidates.sort(key=lambda x: x[0])
@@ -97,13 +112,17 @@ def reconcile_transfers_with_espp(transfers, espp_lots):
                 lot['RemainingQuantity'] -= qty
                 transfers.at[idx, 'Date/Time'] = lot['Allocation date']
                 transfers.at[idx, 'Date'] = lot['Allocation date'].strftime('%Y%m%d')
+                
+                # Overwrite transfer price with the correct/inflated FMV!
+                original_price = price
+                transfers.at[idx, 'TransferPrice'] = lot['Purchase FMV']
 
                 # Check if exact quantity match (within 0.01)
                 if abs(lot['Quantity'] - qty) <= 0.01:
-                    logging.info(f"RECONCILED: Transfer IN of {qty:.3f} {symbol} shares on {row['Date']} matched exactly with ESPP purchase on {lot['Allocation date'].strftime('%Y-%m-%d')} (Price: {price})")
+                    logging.info(f"RECONCILED: Transfer IN of {qty:.3f} {symbol} shares on {row['Date']} matched exactly with ESPP purchase on {lot['Allocation date'].strftime('%Y-%m-%d')} (Price: {original_price} -> FMV: {lot['Purchase FMV']:.4f})")
                 else:
                     logging.info(f"RECONCILED: Transfer IN of {qty:.3f} {symbol} shares on {row['Date']} matched with ESPP purchase on {lot['Allocation date'].strftime('%Y-%m-%d')}")
-                    logging.debug(f"DEBUG: Partial match: Transfer IN of {qty:.3f} {symbol} shares matched with ESPP lot of {lot['Quantity']:.3f} shares on {lot['Allocation date'].strftime('%Y-%m-%d')} (Price: {price})")
+                    logging.debug(f"DEBUG: Partial match: Transfer IN of {qty:.3f} {symbol} shares matched with ESPP lot of {lot['Quantity']:.3f} shares on {lot['Allocation date'].strftime('%Y-%m-%d')} (Price: {original_price} -> FMV: {lot['Purchase FMV']:.4f})")
                 matched = True
                 break
 
@@ -114,7 +133,11 @@ def reconcile_transfers_with_espp(transfers, espp_lots):
             lot['RemainingQuantity'] = 0
             transfers.at[idx, 'Date/Time'] = lot['Allocation date']
             transfers.at[idx, 'Date'] = lot['Allocation date'].strftime('%Y%m%d')
-            logging.warning(f"WARNING: Transfer IN of {qty:.3f} {symbol} shares on {row['Date']} partially matched with ESPP purchase of {lot['Quantity']:.3f} shares (remaining {matched_qty:.3f}) on {lot['Allocation date'].strftime('%Y-%m-%d')}. Overwriting date with ESPP date.")
+            
+            # Overwrite transfer price with the correct/inflated FMV!
+            transfers.at[idx, 'TransferPrice'] = lot['Purchase FMV']
+            
+            logging.warning(f"WARNING: Transfer IN of {qty:.3f} {symbol} shares on {row['Date']} partially matched with ESPP purchase of {lot['Quantity']:.3f} shares (remaining {matched_qty:.3f}) on {lot['Allocation date'].strftime('%Y-%m-%d')}. Overwriting date with ESPP date and price with FMV.")
             matched = True
 
         if not matched:
@@ -124,7 +147,11 @@ def reconcile_transfers_with_espp(transfers, espp_lots):
 
 def cgt(args=None):
     # Instantiate the FXConverter Singleton
-    FXConverter('fx_rates')
+    try:
+        FXConverter('fx_rates')
+    except Exception as e:
+        logging.critical(f"ERROR: {e}")
+        sys.exit(1)
 
     trades = parse(args.ibkr, 'Trades')
     trades = filter_trades_upto(TAX_YEAR, trades)
@@ -144,8 +171,29 @@ def cgt(args=None):
         transfers = parse_transfers(args.transfers)
         
         if args.equate_plus_espp:
-            espp_lots = parse_equate_plus(args.equate_plus_espp)
-            transfers = reconcile_transfers_with_espp(transfers, espp_lots)
+            espp_files = []
+            for entry in args.equate_plus_espp:
+                if ':' in entry:
+                    sym, file_path = entry.split(':', 1)
+                    espp_files.append((sym.upper(), file_path))
+                else:
+                    logging.error(f"ERROR: --equate-plus-espp must be specified as SYMBOL:FILE (e.g. IBM:{entry})")
+                    sys.exit(1)
+            
+            espp_lots = parse_equate_plus(espp_files)
+            
+            # Parse espp_discount map
+            espp_discounts = {}
+            if args.espp_discount:
+                for entry in args.espp_discount:
+                    if ':' in entry:
+                        sym, disc_str = entry.split(':', 1)
+                        try:
+                            espp_discounts[sym.upper()] = float(disc_str)
+                        except ValueError:
+                            logging.warning(f"WARNING: Invalid discount value for symbol {sym}: {disc_str}")
+            
+            transfers = reconcile_transfers_with_espp(transfers, espp_lots, espp_discounts)
             
         transfers = filter_trades_upto(TAX_YEAR, transfers)
 
@@ -232,6 +280,7 @@ def main():
     parser.add_argument("--ibkr", nargs='+', type=str, help="List of IBKR Realized Summary CSV files.")
     parser.add_argument("--transfers", nargs='+', type=str, help="List of IBKR Transfers CSV files.")
     parser.add_argument("--equate-plus-espp", nargs='+', type=str, help="List of Equate Plus CSV export files.")
+    parser.add_argument("--espp-discount", nargs='+', type=str, help="ESPP discounts as SYMBOL:DISCOUNT (e.g. IBM:0.15)")
     parser.add_argument("--tax_year", type=int, default=2023, help="Tax year to report on.")
     parser.add_argument("-v", "--verbose", action="store_true", help="Increase output verbosity.")
     parser.add_argument("--options_only", action="store_true", help="Only process options.")

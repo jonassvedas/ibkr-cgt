@@ -55,7 +55,13 @@ class FXConverter(metaclass=SingletonMeta):
         return all_data
 
     def parse_forex_rates(self, dir_path):
+        if not os.path.exists(dir_path):
+            raise FileNotFoundError(f"FX rates directory '{dir_path}' does not exist in the current working directory. Please ensure that the FX rates data is available.")
+        
         files = [f for f in os.listdir(dir_path) if f.endswith('.csv')]
+        if not files:
+            raise FileNotFoundError(f"No CSV files found in FX rates directory '{dir_path}'.")
+            
         data_frames = []
 
         # Load each file into a DataFrame and store it
