@@ -8,6 +8,7 @@ from ibkr_cgt.parser import (
     parse_ibkr_csv,
     parse_stock_splits,
     parse_texts,
+    parse_transfers,
 )
 
 
@@ -18,6 +19,7 @@ class TestParser(unittest.TestCase):
         fixtures = Path(__file__).parent / "fixtures"
         cls.full_fixture = fixtures / "test_ibkr_full.csv"
         cls.extra_fixture = fixtures / "test_ibkr_extra.csv"
+        cls.transfers_fixture = fixtures / "test_transfers.csv"
 
     def test_parse_ibkr_csv_excludes_forex_and_summary_rows(self):
         trades = parse_ibkr_csv([str(self.full_fixture)])
@@ -80,3 +82,13 @@ class TestParser(unittest.TestCase):
         self.assertEqual([split.get_ratio() for split in splits["AVGO"]], [10.0, 2.0])
         self.assertEqual(splits["META"][0].get_ratio(), 3.0)
         self.assertEqual(splits["AVGO"][0].get_symbol(), "AVGO")
+
+    def test_parse_transfers_loads_valid_fields_sorted_by_date(self):
+        transfers = parse_transfers([str(self.transfers_fixture)])
+
+        self.assertEqual(list(transfers["Symbol"]), ["IBM", "IBM", "IBM"])
+        self.assertEqual(transfers["Quantity"].tolist(), [3.186, 3.007, 1.5])
+        self.assertEqual(transfers["TransferPrice"].tolist(), [112.818581293, 123.860991021, 150.0])
+        self.assertEqual(transfers["Direction"].tolist(), ["IN", "IN", "OUT"])
+        self.assertTrue(transfers["Date/Time"].is_monotonic_increasing)
+

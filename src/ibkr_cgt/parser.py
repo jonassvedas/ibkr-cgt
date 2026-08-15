@@ -257,3 +257,43 @@ def format_forex_trades(trades):
 #     cgtcalc_df['Fee Currency'] = trades['Currency']
 
 #     cgtcalc_df.to_csv('cgtcalculator.csv', index=False, sep='\t')
+
+
+TRANSFER_COLUMNS = [
+    'Symbol',
+    'Date',
+    'Direction',
+    'Quantity',
+    'TransferPrice',
+    'CurrencyPrimary',
+]
+
+
+def parse_transfers(files):
+    """
+    Parses a list of IBKR Position Transfers CSV files.
+    """
+    dfs = []
+    for file in files:
+        df = pd.read_csv(file)
+        dfs.append(df)
+    
+    if not dfs:
+        raise ParserError("No transfer files provided.")
+        
+    res = pd.concat(dfs, ignore_index=True)
+    _validate_columns(res, TRANSFER_COLUMNS, "Transfers")
+    
+    res['Quantity'] = res['Quantity'].astype(str).str.replace(',', '')
+    res['Quantity'] = pd.to_numeric(res['Quantity'], errors='coerce')
+    
+    res['TransferPrice'] = res['TransferPrice'].astype(str).str.replace(',', '')
+    res['TransferPrice'] = pd.to_numeric(res['TransferPrice'], errors='coerce')
+    
+    # Parse date. Dates in transfers are typically YYYYMMDD string or int
+    res['Date/Time'] = pd.to_datetime(res['Date'].astype(str), format='%Y%m%d', errors='coerce')
+    
+    res = res.dropna(subset=['Date/Time', 'Quantity', 'TransferPrice'])
+    res = res.sort_values(by='Date/Time')
+    return res
+

@@ -4,7 +4,7 @@ import logging
 from datetime import datetime
 from ibkr_cgt.fx_converter import FXConverter
 from ibkr_cgt.trade_class import TradeClass
-from ibkr_cgt.parser import parse, parse_forex, parse_stock_splits
+from ibkr_cgt.parser import parse, parse_forex, parse_stock_splits, parse_transfers
 
 STAMP_DUTY = 0.000
 TAX_YEAR = 2023
@@ -15,7 +15,7 @@ def print_all_trades_as_cgtcalc(trade_classes):
             continue
         print(trade.to_ctg_calculator_format())
 
-def build_trade_classes(trades, splits=None, tax_year=None, stamp_duty=None):
+def build_trade_classes(trades, splits=None, tax_year=None, stamp_duty=None, transfers=None):
     if tax_year is None:
         tax_year = TAX_YEAR
     if stamp_duty is None:
@@ -29,6 +29,20 @@ def build_trade_classes(trades, splits=None, tax_year=None, stamp_duty=None):
             if splits and symbol in splits:
                 trade_classes[symbol].add_stock_splits(splits[symbol])
         trade_classes[symbol].add_trade(row)
+
+    if transfers is not None:
+        transfer_id_counter = 1
+        for _, row in transfers.iterrows():
+            symbol = row['Symbol']
+            if symbol not in trade_classes:
+                trade_classes[symbol] = TradeClass(stamp_duty=stamp_duty, tax_year=tax_year)
+                if splits and symbol in splits:
+                    trade_classes[symbol].add_stock_splits(splits[symbol])
+            direction_prefix = "T-IN" if row['Direction'] == 'IN' else "T-OUT"
+            id_str = f"{direction_prefix}-{transfer_id_counter}"
+            transfer_id_counter += 1
+            trade_classes[symbol].add_transfer(row, id_str)
+
     return trade_classes
 
 def build_forex_classes(trades, tax_year=None, stamp_duty=None):
@@ -57,7 +71,21 @@ def cgt(args=None):
     trades = filter_trades_upto(TAX_YEAR, trades)
 
     splits = parse_stock_splits(args.ibkr, 'Corporate Actions')
-    trade_classes = build_trade_classes(trades, splits)
+    
+    transfers = None
+    if args.transfers:
+        print("=" * 80)
+        print("WARNING / INFO: Position transfers have been loaded.")
+        print("Please note that transferred positions are added directly to/removed from")
+        print("the Section 104 pool on their transfer date, bypassing same-day and 30-day rules.")
+        print("You must ensure that the transfer dates and cost bases are correct, and")
+        print("understand how these positions relate to your HMRC Section 104 obligation.")
+        print("=" * 80)
+        
+        transfers = parse_transfers(args.transfers)
+        transfers = filter_trades_upto(TAX_YEAR, transfers)
+
+    trade_classes = build_trade_classes(trades, splits, TAX_YEAR, STAMP_DUTY, transfers)
 
     total_gains = 0
     total_disposals = 0
@@ -138,6 +166,7 @@ def forex(args=None):
 def main():
     parser = argparse.ArgumentParser(description="IBKR UK Tax Reporter")
     parser.add_argument("--ibkr", nargs='+', type=str, help="List of IBKR Realized Summary CSV files.")
+    parser.add_argument("--transfers", nargs='+', type=str, help="List of IBKR Transfers CSV files.")
     parser.add_argument("--tax_year", type=int, default=2023, help="Tax year to report on.")
     parser.add_argument("-v", "--verbose", action="store_true", help="Increase output verbosity.")
     parser.add_argument("--options_only", action="store_true", help="Only process options.")
@@ -161,6 +190,7 @@ def main():
         forex(args)
     else:
         cgt(args)
+
 
 
 if __name__ == "__main__":

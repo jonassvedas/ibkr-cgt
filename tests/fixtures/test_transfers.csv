@@ -1,0 +1,4 @@
+"ClientAccountID","Symbol","Description","Date","DateTime","SettleDate","Direction","TransferCompany","TransferAccount","TransferAccountName","DeliveringBroker","Quantity","TransferPrice","PositionAmount","PositionAmountInBase","PnlAmount","PnlAmountInBase","CashTransfer","Code","Type","AssetClass","CurrencyPrimary"
+"U15818850","IBM","INTL BUSINESS MACHINES CORP","20240930","20240930","","IN","--","C0011676456","","5198","3.186","112.818581293","","","0","0","","ST","FOP","STK","USD"
+"U15818850","IBM","INTL BUSINESS MACHINES CORP","20240930","20240930","","IN","--","C0011676456","","5198","3.007","123.860991021","","","0","0","","ST","FOP","STK","USD"
+"U15818850","IBM","INTL BUSINESS MACHINES CORP","20250122","20250122","","OUT","--","C0011676456","","5198","1.5","150.0","","","0","0","","ST","FOP","STK","USD"

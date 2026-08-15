@@ -798,6 +798,147 @@ class FunctionalCgtRulesTest(unittest.TestCase):
             disposals=1,
         )
 
+    def test_transfer_in_adds_to_pool_bypassing_rules(self):
+        trade_class = TradeClass(tax_year=2023)
+        
+        transfer_row = {
+            'Symbol': 'IBM',
+            'Date/Time': datetime(2024, 1, 1),
+            'Direction': 'IN',
+            'Quantity': 100.0,
+            'TransferPrice': 10.0,
+            'CurrencyPrimary': 'GBP'
+        }
+        trade_class.add_transfer(transfer_row, "T-IN-1")
+        
+        sale_trade = {
+            'Symbol': 'IBM',
+            'Date/Time': datetime(2024, 1, 2),
+            'Quantity': -50.0,
+            'T. Price': 20.0,
+            'Comm/Fee': 0.0,
+            'Currency': 'GBP',
+            'Asset Category': 'Stocks'
+        }
+        trade_class.add_trade(sale_trade)
+        
+        with contextlib.redirect_stdout(io.StringIO()):
+            trade_class.process_class()
+            
+        self.assert_metrics(
+            trade_class,
+            gains=500,
+            losses=0,
+            fees=0,
+            disposal_proceeds=1000,
+            allowable_costs=500,
+            disposals=1
+        )
+        self.assertEqual(trade_class.pool.remaining_quantity, 50.0)
+        self.assertEqual(trade_class.pool.unit_price, 10.0)
+
+    def test_transfer_out_reduces_pool_proportionally(self):
+        trade_class = TradeClass(tax_year=2023)
+        
+        buy_trade = {
+            'Symbol': 'IBM',
+            'Date/Time': datetime(2024, 1, 1),
+            'Quantity': 100.0,
+            'T. Price': 10.0,
+            'Comm/Fee': 0.0,
+            'Currency': 'GBP',
+            'Asset Category': 'Stocks'
+        }
+        trade_class.add_trade(buy_trade)
+        
+        transfer_row = {
+            'Symbol': 'IBM',
+            'Date/Time': datetime(2024, 1, 2),
+            'Direction': 'OUT',
+            'Quantity': 50.0,
+            'TransferPrice': 12.0,  # price here doesn't affect remaining pool cost under avg pooling
+            'CurrencyPrimary': 'GBP'
+        }
+        trade_class.add_transfer(transfer_row, "T-OUT-1")
+        
+        sale_trade = {
+            'Symbol': 'IBM',
+            'Date/Time': datetime(2024, 1, 3),
+            'Quantity': -50.0,
+            'T. Price': 20.0,
+            'Comm/Fee': 0.0,
+            'Currency': 'GBP',
+            'Asset Category': 'Stocks'
+        }
+        trade_class.add_trade(sale_trade)
+        
+        with contextlib.redirect_stdout(io.StringIO()):
+            trade_class.process_class()
+            
+        self.assert_metrics(
+            trade_class,
+            gains=500,
+            losses=0,
+            fees=0,
+            disposal_proceeds=1000,
+            allowable_costs=500,
+            disposals=1
+        )
+        self.assertEqual(trade_class.pool.remaining_quantity, 0.0)
+
+    def test_transfer_bypasses_same_day_rule(self):
+        trade_class = TradeClass(tax_year=2023)
+        
+        buy_trade = {
+            'Symbol': 'IBM',
+            'Date/Time': datetime(2024, 1, 1),
+            'Quantity': 100.0,
+            'T. Price': 10.0,
+            'Comm/Fee': 0.0,
+            'Currency': 'GBP',
+            'Asset Category': 'Stocks'
+        }
+        trade_class.add_trade(buy_trade)
+        
+        transfer_row = {
+            'Symbol': 'IBM',
+            'Date/Time': datetime(2024, 1, 1),
+            'Direction': 'IN',
+            'Quantity': 100.0,
+            'TransferPrice': 20.0,
+            'CurrencyPrimary': 'GBP'
+        }
+        trade_class.add_transfer(transfer_row, "T-IN-1")
+        
+        sale_trade = {
+            'Symbol': 'IBM',
+            'Date/Time': datetime(2024, 1, 1),
+            'Quantity': -100.0,
+            'T. Price': 15.0,
+            'Comm/Fee': 0.0,
+            'Currency': 'GBP',
+            'Asset Category': 'Stocks'
+        }
+        trade_class.add_trade(sale_trade)
+        
+        with contextlib.redirect_stdout(io.StringIO()):
+            trade_class.process_class()
+            
+        # Same-day rule matches the buy (100 @ 10) with the sale (100 @ 15).
+        # Transfer IN (100 @ 20) bypasses same-day rule and remains in the pool.
+        self.assert_metrics(
+            trade_class,
+            gains=500,
+            losses=0,
+            fees=0,
+            disposal_proceeds=1500,
+            allowable_costs=1000,
+            disposals=1
+        )
+        self.assertEqual(trade_class.pool.remaining_quantity, 100.0)
+        self.assertEqual(trade_class.pool.unit_price, 20.0)
+
 
 if __name__ == "__main__":
     unittest.main()
+
