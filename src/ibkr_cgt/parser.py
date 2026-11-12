@@ -257,3 +257,123 @@ def format_forex_trades(trades):
 #     cgtcalc_df['Fee Currency'] = trades['Currency']
 
 #     cgtcalc_df.to_csv('cgtcalculator.csv', index=False, sep='\t')
+
+
+TRANSFER_COLUMNS = [
+    'Symbol',
+    'Date',
+    'Direction',
+    'Quantity',
+    'TransferPrice',
+    'CurrencyPrimary',
+]
+
+
+def parse_transfers(files):
+    """
+    Parses a list of IBKR Position Transfers CSV files.
+    """
+    dfs = []
+    for file in files:
+        df = pd.read_csv(file)
+        dfs.append(df)
+    
+    if not dfs:
+        raise ParserError("No transfer files provided.")
+        
+    res = pd.concat(dfs, ignore_index=True)
+    _validate_columns(res, TRANSFER_COLUMNS, "Transfers")
+    
+    res['Quantity'] = res['Quantity'].astype(str).str.replace(',', '')
+    res['Quantity'] = pd.to_numeric(res['Quantity'], errors='coerce')
+    
+    res['TransferPrice'] = res['TransferPrice'].astype(str).str.replace(',', '')
+    res['TransferPrice'] = pd.to_numeric(res['TransferPrice'], errors='coerce')
+    
+    # Parse date. Dates in transfers are typically YYYYMMDD string or int
+    res['Date'] = res['Date'].astype(str)
+    res['Date/Time'] = pd.to_datetime(res['Date'], format='%Y%m%d', errors='coerce')
+    
+    res = res.dropna(subset=['Date/Time', 'Quantity', 'TransferPrice'])
+    res = res.sort_values(by='Date/Time')
+    return res
+
+
+EQUATE_PLUS_COLUMNS = [
+    'Allocation date',
+    'Quantity',
+    'Purchase FMV',
+]
+
+
+def parse_equate_plus(files_with_symbols):
+    """
+    Parses one or more Equate Plus CSV export files.
+    Supports two formats:
+    - Shares format: Allocation date, Quantity, Purchase FMV
+    - History format: Contribution date, Purchased shares, Purchase price
+    """
+    all_lots = []
+    for symbol, file in files_with_symbols:
+        df = pd.read_csv(file)
+        
+        # Detect format
+        if 'Contribution date' in df.columns and 'Purchased shares' in df.columns:
+            # History format
+            date_col = 'Contribution date'
+            qty_col = 'Purchased shares'
+            price_col = 'Purchase price'
+            fmv_col = None
+        elif 'Allocation date' in df.columns and 'Quantity' in df.columns:
+            # Shares format
+            date_col = 'Allocation date'
+            qty_col = 'Quantity'
+            price_col = 'Purchase price' if 'Purchase price' in df.columns else None
+            fmv_col = 'Purchase FMV' if 'Purchase FMV' in df.columns else None
+        else:
+            raise ParserError(f"Unsupported Equate Plus CSV format in file: {file}")
+
+        # Clean Quantity
+        df[qty_col] = df[qty_col].astype(str).str.replace(',', '')
+        df[qty_col] = pd.to_numeric(df[qty_col], errors='coerce')
+
+        # Clean Prices
+        if price_col:
+            df[price_col] = df[price_col].astype(str).str.replace(',', '')
+            df[price_col] = pd.to_numeric(df[price_col], errors='coerce')
+        if fmv_col:
+            df[fmv_col] = df[fmv_col].astype(str).str.replace(',', '')
+            df[fmv_col] = pd.to_numeric(df[fmv_col], errors='coerce')
+
+        # Drop rows where quantity is missing
+        df = df.dropna(subset=[qty_col])
+
+        # Parse Date
+        df[date_col] = pd.to_datetime(df[date_col], format='%d %b %Y', errors='coerce')
+        df = df.dropna(subset=[date_col])
+
+        for _, row in df.iterrows():
+            purchase_price = float(row[price_col]) if (price_col and not pd.isna(row[price_col])) else None
+            if fmv_col:
+                purchase_fmv = float(row[fmv_col]) if not pd.isna(row[fmv_col]) else None
+            else:
+                purchase_fmv = purchase_price
+            
+            # If purchase_fmv is missing, skip
+            if purchase_fmv is None:
+                continue
+            if purchase_price is None:
+                purchase_price = purchase_fmv
+
+            all_lots.append({
+                'Symbol': symbol,
+                'Allocation date': row[date_col],
+                'Quantity': float(row[qty_col]),
+                'Purchase Price': purchase_price,
+                'Purchase FMV': purchase_fmv,
+                'RemainingQuantity': float(row[qty_col]),
+            })
+
+    return all_lots
+
+

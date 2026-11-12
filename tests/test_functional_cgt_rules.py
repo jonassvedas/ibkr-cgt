@@ -798,6 +798,215 @@ class FunctionalCgtRulesTest(unittest.TestCase):
             disposals=1,
         )
 
+    def test_transfer_in_adds_to_pool_bypassing_rules(self):
+        trade_class = TradeClass(tax_year=2023)
+        
+        transfer_row = {
+            'Symbol': 'IBM',
+            'Date/Time': datetime(2024, 1, 1),
+            'Direction': 'IN',
+            'Quantity': 100.0,
+            'TransferPrice': 10.0,
+            'CurrencyPrimary': 'GBP'
+        }
+        trade_class.add_transfer(transfer_row, "T-IN-1")
+        
+        sale_trade = {
+            'Symbol': 'IBM',
+            'Date/Time': datetime(2024, 1, 2),
+            'Quantity': -50.0,
+            'T. Price': 20.0,
+            'Comm/Fee': 0.0,
+            'Currency': 'GBP',
+            'Asset Category': 'Stocks'
+        }
+        trade_class.add_trade(sale_trade)
+        
+        with contextlib.redirect_stdout(io.StringIO()):
+            trade_class.process_class()
+            
+        self.assert_metrics(
+            trade_class,
+            gains=500,
+            losses=0,
+            fees=0,
+            disposal_proceeds=1000,
+            allowable_costs=500,
+            disposals=1
+        )
+        self.assertEqual(trade_class.pool.remaining_quantity, 50.0)
+        self.assertEqual(trade_class.pool.unit_price, 10.0)
+
+    def test_transfer_out_reduces_pool_proportionally(self):
+        trade_class = TradeClass(tax_year=2023)
+        
+        buy_trade = {
+            'Symbol': 'IBM',
+            'Date/Time': datetime(2024, 1, 1),
+            'Quantity': 100.0,
+            'T. Price': 10.0,
+            'Comm/Fee': 0.0,
+            'Currency': 'GBP',
+            'Asset Category': 'Stocks'
+        }
+        trade_class.add_trade(buy_trade)
+        
+        transfer_row = {
+            'Symbol': 'IBM',
+            'Date/Time': datetime(2024, 1, 2),
+            'Direction': 'OUT',
+            'Quantity': 50.0,
+            'TransferPrice': 12.0,  # price here doesn't affect remaining pool cost under avg pooling
+            'CurrencyPrimary': 'GBP'
+        }
+        trade_class.add_transfer(transfer_row, "T-OUT-1")
+        
+        sale_trade = {
+            'Symbol': 'IBM',
+            'Date/Time': datetime(2024, 1, 3),
+            'Quantity': -50.0,
+            'T. Price': 20.0,
+            'Comm/Fee': 0.0,
+            'Currency': 'GBP',
+            'Asset Category': 'Stocks'
+        }
+        trade_class.add_trade(sale_trade)
+        
+        with contextlib.redirect_stdout(io.StringIO()):
+            trade_class.process_class()
+            
+        self.assert_metrics(
+            trade_class,
+            gains=500,
+            losses=0,
+            fees=0,
+            disposal_proceeds=1000,
+            allowable_costs=500,
+            disposals=1
+        )
+        self.assertEqual(trade_class.pool.remaining_quantity, 0.0)
+
+    def test_transfer_bypasses_same_day_rule(self):
+        trade_class = TradeClass(tax_year=2023)
+        
+        buy_trade = {
+            'Symbol': 'IBM',
+            'Date/Time': datetime(2024, 1, 1),
+            'Quantity': 100.0,
+            'T. Price': 10.0,
+            'Comm/Fee': 0.0,
+            'Currency': 'GBP',
+            'Asset Category': 'Stocks'
+        }
+        trade_class.add_trade(buy_trade)
+        
+        transfer_row = {
+            'Symbol': 'IBM',
+            'Date/Time': datetime(2024, 1, 1),
+            'Direction': 'IN',
+            'Quantity': 100.0,
+            'TransferPrice': 20.0,
+            'CurrencyPrimary': 'GBP'
+        }
+        trade_class.add_transfer(transfer_row, "T-IN-1")
+        
+        sale_trade = {
+            'Symbol': 'IBM',
+            'Date/Time': datetime(2024, 1, 1),
+            'Quantity': -100.0,
+            'T. Price': 15.0,
+            'Comm/Fee': 0.0,
+            'Currency': 'GBP',
+            'Asset Category': 'Stocks'
+        }
+        trade_class.add_trade(sale_trade)
+        
+        with contextlib.redirect_stdout(io.StringIO()):
+            trade_class.process_class()
+            
+        # Same-day rule matches the buy (100 @ 10) with the sale (100 @ 15).
+        # Transfer IN (100 @ 20) bypasses same-day rule and remains in the pool.
+        self.assert_metrics(
+            trade_class,
+            gains=500,
+            losses=0,
+            fees=0,
+            disposal_proceeds=1500,
+            allowable_costs=1000,
+            disposals=1
+        )
+        self.assertEqual(trade_class.pool.remaining_quantity, 100.0)
+        self.assertEqual(trade_class.pool.unit_price, 20.0)
+
+    def test_transfer_reconciliation_with_espp(self):
+        from ibkr_cgt.main import reconcile_transfers_with_espp
+        import pandas as pd
+
+        # Create sample transfers DataFrame
+        transfers_df = pd.DataFrame([
+            {
+                'Symbol': 'IBM',
+                'Date': '20240930',
+                'Date/Time': datetime(2024, 9, 30),
+                'Direction': 'IN',
+                'Quantity': 3.186,
+                'TransferPrice': 112.81858,
+                'CurrencyPrimary': 'USD'
+            },
+            {
+                'Symbol': 'IBM',
+                'Date': '20240930',
+                'Date/Time': datetime(2024, 9, 30),
+                'Direction': 'IN',
+                'Quantity': 3.007,
+                'TransferPrice': 123.86099,
+                'CurrencyPrimary': 'USD'
+            }
+        ])
+
+        # Create sample ESPP lots list of dicts (with same Purchase FMV and Price to test inflation)
+        espp_lots = [
+            {
+                'Symbol': 'IBM',
+                'Allocation date': datetime(2023, 12, 15),
+                'Quantity': 10.0,
+                'Purchase Price': 112.81858,
+                'Purchase FMV': 112.81858,
+                'RemainingQuantity': 10.0
+            },
+            {
+                'Symbol': 'IBM',
+                'Allocation date': datetime(2024, 6, 15),
+                'Quantity': 3.007,
+                'Purchase Price': 123.86099,
+                'Purchase FMV': 123.86099,
+                'RemainingQuantity': 3.007
+            }
+        ]
+
+        # Use 15% discount for IBM
+        discounts = {'IBM': 0.15}
+
+        reconciled = reconcile_transfers_with_espp(transfers_df, espp_lots, discounts)
+
+        # The first transfer (3.186 @ 112.81858) is a partial match on the first ESPP lot (10.0 @ 112.81858).
+        # Its date should be overwritten with 2023-12-15.
+        # Its TransferPrice should be inflated to 112.81858 / 0.85 = 132.72774...
+        self.assertEqual(reconciled.loc[0, 'Date/Time'], datetime(2023, 12, 15))
+        self.assertEqual(reconciled.loc[0, 'Date'], '20231215')
+        self.assertAlmostEqual(reconciled.loc[0, 'TransferPrice'], 112.81858 / 0.85)
+        self.assertEqual(espp_lots[0]['RemainingQuantity'], 10.0 - 3.186)
+
+        # The second transfer (3.007 @ 123.86099) is an exact match on the second ESPP lot.
+        # Its date should be overwritten with 2024-06-15.
+        # Its TransferPrice should be inflated to 123.86099 / 0.85 = 145.71881...
+        self.assertEqual(reconciled.loc[1, 'Date/Time'], datetime(2024, 6, 15))
+        self.assertEqual(reconciled.loc[1, 'Date'], '20240615')
+        self.assertAlmostEqual(reconciled.loc[1, 'TransferPrice'], 123.86099 / 0.85)
+        self.assertEqual(espp_lots[1]['RemainingQuantity'], 0.0)
+
 
 if __name__ == "__main__":
     unittest.main()
+
+

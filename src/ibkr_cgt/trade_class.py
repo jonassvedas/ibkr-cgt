@@ -1,6 +1,6 @@
 from datetime import datetime
 import logging
-from ibkr_cgt.trade import Trade, Pool, Forex
+from ibkr_cgt.trade import Trade, Pool, Forex, Transfer
 
 
 class TradeClass:
@@ -115,6 +115,15 @@ class TradeClass:
 
         self.all_trades.append(trade_obj)
 
+    def add_transfer(self, transfer_row, id_prefix):
+        trade_obj = Transfer(transfer_row, id_prefix)
+        if self.name is None:
+            self.name = trade_obj.get_symbol()
+        else:
+            assert self.name == trade_obj.get_symbol()
+        self.all_trades.append(trade_obj)
+
+
     def add_stock_splits(self, splits):
         self.splits.extend(splits)
 
@@ -127,13 +136,13 @@ class TradeClass:
         tr = trades
 
         for index, trade in enumerate(tr):
-            if trade.is_buy() == buy:
+            if trade.is_buy() == buy and not getattr(trade, 'is_transfer', False):
                 curr = trade
                 i = index + 1
                 break
 
         while i < len(tr):
-            if tr[i].is_buy() == buy:
+            if tr[i].is_buy() == buy and not getattr(tr[i], 'is_transfer', False):
                 if tr[i].get_date() == curr.get_date():
                     curr.merge(tr[i])
                     merges += 1
@@ -166,7 +175,7 @@ class TradeClass:
 
     def count_disposals(self, trades):
         for trade in trades:
-            if trade.is_sell():
+            if trade.is_sell() and not getattr(trade, 'is_transfer', False):
                 if self.is_trade_in_curr_tax_year(trade):
                     self.disposals += 1
                     self.disposal_proceeds += trade.remaining_quantity * trade.unit_price
@@ -196,6 +205,9 @@ class TradeClass:
             logging.warning("WARNING: class already processed")
         self.processed = True
 
+        self.all_trades.sort(key=lambda t: (t.get_date_time(), getattr(t, 'is_transfer', False)))
+        self.validate()
+
         trades = self.all_trades
         trades = self.merge_same_day_trades(trades)
 
@@ -224,6 +236,27 @@ class TradeClass:
                     self.pool.apply_split(split.get_ratio())
                     print("-"*80)
                     print(f"SPLIT: {split}")
+
+            # Check if this is a Transfer
+            if getattr(trade, 'is_transfer', False):
+                if trade.is_buy():
+                    # Transfer IN
+                    self.add_list_to_pool(pending_buy_fifo)
+                    self.pool.add_to_pool(trade)
+                    logging.info(f"TRANSFER IN: {trade.initial_quantity} shares of {self.name} on {trade.get_date()} with cost basis £{trade.unit_price:.2f}")
+                    continue
+                else:
+                    # Transfer OUT
+                    self.add_list_to_pool(pending_buy_fifo)
+                    qty_to_remove = min(trade.remaining_quantity, self.pool.remaining_quantity)
+                    if qty_to_remove > 0:
+                        self.pool.remaining_quantity -= qty_to_remove
+                        trade.remaining_quantity -= qty_to_remove
+                        logging.info(f"TRANSFER OUT: {qty_to_remove} shares of {self.name} on {trade.get_date()} removed from pool")
+                    if trade.remaining_quantity > 0:
+                        logging.warning(f"WARNING: Transfer OUT of {trade.remaining_quantity} shares of {self.name} on {trade.get_date()} exceeds pool quantity ({self.pool.remaining_quantity})")
+                    continue
+
 
             # NEGATIVE PORTFOLIO
             if trade.is_buy():

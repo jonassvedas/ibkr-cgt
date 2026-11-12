@@ -143,20 +143,65 @@ Providing only a single tax year will produce incorrect results.
 
 ---
 
-### 2. Run the tool
-    ibkr-cgt \
-      --tax-year 2023 \
-      --ibkr \
-        20211115_20220405.csv \
-        20220406_20230405.csv \
-        20230406_20240405.csv
+### 2. Export Position Transfers (IBKR Flex Query)
 
-Multiple IBKR reports can be provided. They are concatenated internally before processing.
+If you have transferred positions into your IBKR account (e.g. from an employee share plan or another broker), you must provide a **Position Transfers** CSV report using the `--transfers` parameter.
+
+To configure this in Interactive Brokers:
+1. Navigate to **Performance & Reports** -> **Flex Queries**.
+2. Create a new **Activity Flex Query** and add the **Transfers** section.
+3. Select the following **required fields** when configuring the query:
+   - `Symbol`: The stock ticker symbol.
+   - `Date`: The transfer date (Format: `YYYYMMDD`).
+   - `Direction`: Transfer direction (`IN` or `OUT`).
+   - `Quantity`: The number of shares.
+   - `TransferPrice`: The transfer cost basis per share (in the transfer currency).
+   - `CurrencyPrimary`: The currency of the transfer price (e.g. `USD`).
+   
+   *Note: Other fields (such as `ClientAccountID`, `Description`, `DateTime`, `SettleDate`, `DeliveringBroker`, etc.) are parsed but not used, and can be safely included or omitted.*
+4. Save the query, execute it for your custom date range, and download the report as a CSV file.
+
+---
+
+### 3. Export Equate Plus History (ESPP/RSU)
+
+To reconcile position transfers with your original ESPP/RSU acquisition lots, you can pass your history export file using the `--equate-plus-espp` argument in `SYMBOL:FILE` format (e.g., `IBM:espp_history.csv`).
+
+To ensure the calculator can match older transfers against their original purchase dates and values, export the transaction history report from the Equate Plus dashboard:
+1. On the Equate Plus dashboard, click the portfolio export icon next to **YOUR PORTFOLIO**:
+
+   ![Equate Plus Export Icon](docs/images/equate_plus_export_history.png)
+
+2. Save the downloaded history spreadsheet.
+
+---
+
+### 4. Run the tool
+
+Run the tool by specifying the tax year, your IBKR realized summaries, and (optionally) your transfers, ESPP exports, and ESPP discounts:
+
+```bash
+ibkr-cgt \
+  --tax_year 2025 \
+  --ibkr \
+    realized_summary_2024.csv \
+    realized_summary_2025.csv \
+  --transfers \
+    transfers.csv \
+  --equate-plus-espp \
+    IBM:espp_history.csv \
+  --espp-discount \
+    IBM:0.15
+```
+
+If your ESPP scheme has a fixed discount (e.g. 15%), you can specify `--espp-discount SYMBOL:DISCOUNT` (e.g. `IBM:0.15`) to programmatically inflate the purchase prices to their correct Fair Market Values for Capital Gains Tax calculations.
+
+Multiple reports of the same type can be provided. They are concatenated internally before processing.
 
 For full usage information:
 
 ```bash
-    ibkr-cgt --help
+ibkr-cgt --help
 ```
 
 ## Foreign exchange rates

@@ -297,3 +297,64 @@ class Forex(Trade):
             "Yes" if self.is_matched() else "No",
         )
         return s
+
+
+class Transfer(Trade):
+    def __init__(self, row, id_prefix):
+        self.id = id_prefix
+        self.is_transfer = True
+        self.format = 'ibkr_transfer'
+        self.trade = row
+        self.merged = []
+        self.stamp_duty = 0
+        
+        self.date_time = row['Date/Time']
+        self.fx_rate = FXConverter().get(self.date_time)
+        
+        # KEY VARIABLES (GBP)
+        self.unit_price = self.get_price_gbp()
+        self.unit_fee = 0.0
+        self.remaining_quantity = row['Quantity']
+        self.initial_quantity = row['Quantity']
+        
+    def get_date_time(self):
+        return self.date_time
+        
+    def get_currency(self):
+        return self.trade['CurrencyPrimary']
+        
+    def get_symbol(self):
+        return self.trade['Symbol']
+        
+    def get_price(self):
+        return self.trade['TransferPrice']
+        
+    def is_buy(self):
+        return self.trade['Direction'] == 'IN'
+        
+    def is_sell(self):
+        return self.trade['Direction'] == 'OUT'
+        
+    def is_option(self):
+        if 'AssetClass' in self.trade:
+            return self.trade['AssetClass'] == 'OPT'
+        return False
+        
+    def apply_split(self, ratio):
+        self.unit_price = self.unit_price / ratio
+        self.remaining_quantity = self.remaining_quantity * ratio
+        self.initial_quantity = self.initial_quantity * ratio
+
+    def __str__(self):
+        direction_sign = 1 if self.is_buy() else -1
+        s = "{:<10} {:<15} {:<10.2f} £{:<10.2f} £{:<10.2f} {:<10.4f} {:<10}".format(
+            self.id,
+            self.get_date_time().strftime('%Y-%m-%d'),
+            direction_sign * self.remaining_quantity,
+            self.unit_price,
+            0.0,
+            self.fx_rate,
+            "N/A",
+        )
+        return s
+
